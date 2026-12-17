@@ -1,11 +1,126 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../utils/thai_date.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
+import '../models/api_models.dart';
 import '../services/api_session.dart';
 import '../services/offline_queue.dart';
+import '../utils/thai_date.dart';
+import 'finance_screen.dart';
 import 'notification_screen.dart';
 import 'settings_screen.dart';
+import 'work_screen.dart';
+
+// ---- Design tokens (ยึดธีมเขียวเดิมของแอป: seed #168251, พื้น #F1F7F1) ----
+const _green800 = Color(0xFF176B45);
+const _green700 = Color(0xFF168251);
+const _green50 = Color(0xFFEAF5EE);
+const _green25 = Color(0xFFF3F9F5);
+const _line = Color(0xFFE3EEE7);
+const _lineSoft = Color(0xFFEEF4EF);
+const _ink = Color(0xFF182A21);
+const _muted = Color(0xFF61776B);
+const _subtle = Color(0xFF93A69B);
+const _red = Color(0xFFB23B3B);
+const _redSoft = Color(0xFFFDECEC);
+const _amber = Color(0xFF8A5A12);
+const _amberSoft = Color(0xFFFFF3DC);
+const _amberInk = Color(0xFFA16C14);
+const _blue = Color(0xFF2D6FB8);
+const _blueSoft = Color(0xFFEAF1FA);
+const _greenSoft = Color(0xFFE7F4EC);
+const _barGreen = Color(0xFF3AA171);
+
+final _thousands = NumberFormat('#,##0.##', 'en');
+
+String _clean(dynamic v) => v == null ? '' : v.toString().trim();
+
+String _fmtNum(dynamic v) {
+  if (v == null) return '0';
+  final n = v is num ? v : num.tryParse(v.toString());
+  if (n == null) return v.toString();
+  return _thousands.format(n);
+}
+
+double _toDouble(dynamic v) {
+  if (v is num) return v.toDouble();
+  return double.tryParse(v?.toString() ?? '') ?? 0;
+}
+
+DateTime? _parseDate(dynamic v) {
+  if (v == null) return null;
+  final dt = DateTime.tryParse(v.toString());
+  if (dt == null) return null;
+  return DateTime(dt.year, dt.month, dt.day);
+}
+
+DateTime _today() {
+  final n = DateTime.now();
+  return DateTime(n.year, n.month, n.day);
+}
+
+String _shortDate(DateTime d) => '${DateFormat('d MMM', 'th').format(d)} ${d.year + 543}';
+
+String _timeAgo(DateTime t) {
+  final diff = DateTime.now().difference(t);
+  if (diff.inMinutes < 1) return 'เมื่อสักครู่';
+  if (diff.inHours < 1) return '${diff.inMinutes} นาทีที่แล้ว';
+  if (diff.inHours < 24) return '${diff.inHours} ชม.ที่แล้ว';
+  if (diff.inDays < 7) return '${diff.inDays} วันที่แล้ว';
+  return _shortDate(t);
+}
+
+String _bucket(DateTime? due, DateTime today) {
+  if (due == null) return 'later';
+  final diff = due.difference(today).inDays;
+  if (diff < 0) return 'overdue';
+  if (diff == 0) return 'today';
+  if (diff == 1) return 'tomorrow';
+  return 'later';
+}
+
+class _HomeData {
+  final Map<String, dynamic> d;
+  final List<FarmerNotification> notifications;
+  const _HomeData(this.d, this.notifications);
+}
+
+enum _FeedFilter { all, task, activity, inspection, finance, fuel }
+
+const _feedLabels = <_FeedFilter, String>{
+  _FeedFilter.all: 'ทั้งหมด',
+  _FeedFilter.task: 'งาน',
+  _FeedFilter.activity: 'กิจกรรม',
+  _FeedFilter.inspection: 'ตรวจแปลง',
+  _FeedFilter.finance: 'การเงิน',
+  _FeedFilter.fuel: 'เชื้อเพลิง',
+};
+
+enum _SideKind { normal, income, expense, warn }
+
+class _FeedEntry {
+  final _FeedFilter type;
+  final String title;
+  final String meta;
+  final String side;
+  final _SideKind sideKind;
+  final DateTime sortDate;
+  final IconData icon;
+  final Color iconBg;
+  final Color iconFg;
+  const _FeedEntry({
+    required this.type,
+    required this.title,
+    required this.meta,
+    required this.side,
+    required this.sideKind,
+    required this.sortDate,
+    required this.icon,
+    required this.iconBg,
+    required this.iconFg,
+  });
+}
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -14,305 +129,136 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardState extends State<DashboardScreen> {
-  late Future<Map<String, dynamic>> future;
+  late Future<_HomeData> future;
+  _FeedFilter _feedFilter = _FeedFilter.all;
+  int _bellToken = 0;
+
   @override
   void initState() {
     super.initState();
-    future = context.read<ApiSession>().api.dashboard();
+    future = _load();
+  }
+
+  Future<_HomeData> _load() async {
+    final api = context.read<ApiSession>().api;
+    final dash = await api.dashboard();
+    var notes = const <FarmerNotification>[];
+    try {
+      notes = await api.notifications();
+    } catch (_) {
+      // ภาพรวมต้องแสดงได้แม้โหลดแจ้งเตือนไม่สำเร็จ
+    }
+    return _HomeData(dash, notes);
+  }
+
+  void _reloadData() {
+    setState(() {
+      future = _load();
+      _bellToken++;
+    });
+  }
+
+  Future<void> _refresh() async {
+    _reloadData();
+    await future;
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const NotificationScreen()),
+    );
+    if (mounted) _reloadData();
+  }
+
+  void _openFinance() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('การเงิน')),
+          body: const FinanceScreen(),
+        ),
+      ),
+    );
+  }
+
+  void _openWork() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('งาน')),
+          body: const WorkScreen(),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Map<String, dynamic>>(
+    return FutureBuilder<_HomeData>(
       future: future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting)
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError)
-          return Center(child: Text('โหลดภาพรวมไม่สำเร็จ\n${snapshot.error}'));
-        final d = snapshot.data!;
-        final movementWorkItems =
-            [
-              ...List<Map<String, dynamic>>.from(
-                d['recentActivities'] ?? const [],
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'โหลดภาพรวมไม่สำเร็จ\n${snapshot.error}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: _muted, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: _reloadData,
+                    child: const Text('ลองใหม่'),
+                  ),
+                ],
               ),
-              ...List<Map<String, dynamic>>.from(
-                d['recentInspections'] ?? const [],
-              ).map(
-                (x) => {
-                  ...x,
-                  'inspection': true,
-                  'type': 'ตรวจแปลง',
-                  'date': x['inspectionDate'],
-                },
-              ),
-            ]..sort(
-              (a, b) => (b['date'] ?? '').toString().compareTo(
-                (a['date'] ?? '').toString(),
-              ),
-            );
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
-              child: _welcomeCard(),
             ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () async {
-                  setState(() {
-                    future = context.read<ApiSession>().api.dashboard();
-                  });
-                  await future;
-                },
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  children: [
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
+          );
+        }
+        final data = snapshot.data!;
+        final session = context.watch<ApiSession>();
+        return SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _hero(context, session),
+              Expanded(
+                child: Transform.translate(
+                  offset: const Offset(0, -30),
+                  child: RefreshIndicator(
+                    onRefresh: _refresh,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                      physics: const AlwaysScrollableScrollPhysics(),
                       children: [
-                        _card(
-                          'แปลงเกษตร',
-                          '${d['plots'] ?? 0} แปลง',
-                          Icons.map,
-                          const Color(0xFF168251),
-                        ),
-                        _card(
-                          'พื้นที่รวม',
-                          '${d['totalArea'] ?? 0} ไร่',
-                          Icons.square_foot,
-                          const Color(0xFF2D86B8),
-                        ),
-                        _card(
-                          'กำลังดำเนินการ',
-                          '${d['activeCycles'] ?? 0} รอบ',
-                          Icons.sync,
-                          const Color(0xFFE0A52B),
-                        ),
-                        _card(
-                          'กำไรสุทธิ',
-                          '${d['profit'] ?? 0} บาท',
-                          Icons.account_balance_wallet,
-                          const Color(0xFF159A78),
-                        ),
+                        _todoCard(context, data, session),
+                        const SizedBox(height: 12),
+                        _kpiGrid(data.d),
+                        const SizedBox(height: 12),
+                        _financeCard(data.d),
+                        const SizedBox(height: 12),
+                        _feedCard(data.d),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    _financeSummary(d),
-                    const SizedBox(height: 8),
-                    _activityCard(
-                      title: 'รายการเคลื่อนไหว ตารางงาน',
-                      icon: Icons.event_note,
-                      color: Colors.indigo,
-                      items: List<Map<String, dynamic>>.from(
-                        d['recentTasks'] ?? const [],
-                      ).where((x) => x['status'] != 'completed').toList(),
-                      line: (x) {
-                        final status = switch (x['status']) {
-                          'completed' => 'เสร็จแล้ว',
-                          'in_progress' => 'กำลังทำ',
-                          _ => 'ยังไม่เริ่ม',
-                        };
-                        final plot = (x['plotName'] ?? '').toString().trim();
-                        final source = plot.isEmpty ? '' : ' • $plot';
-                        return '${x['name'] ?? 'งาน'} • $status$source';
-                      },
-                      dateKey: 'dueDate',
-                      action: _completeDashboardTask,
-                    ),
-                    const SizedBox(height: 8),
-                    _activityCard(
-                      title: 'รายการเคลื่อนไหว งาน',
-                      icon: Icons.work_history,
-                      color: Colors.orange,
-                      items: movementWorkItems,
-                      line: (x) {
-                        if (x['inspection'] == true) {
-                          final plot = (x['plotName'] ?? '').toString().trim();
-                          final cycle = (x['cycleName'] ?? '')
-                              .toString()
-                              .trim();
-                          final origin = [
-                            if (plot.isNotEmpty) plot,
-                            if (cycle.isNotEmpty) cycle,
-                          ].join(' • ');
-                          return 'ตรวจแปลง • ปกติ${origin.isEmpty ? '' : ' • $origin'}${(x['notes'] ?? '').toString().trim().isEmpty ? '' : ' • ${x['notes']}'}';
-                        }
-                        final detail = (x['description'] ?? '').toString();
-                        final plot = (x['plotName'] ?? '').toString().trim();
-                        final source = plot.isEmpty ? '' : ' • $plot';
-                        return '${x['type'] ?? 'กิจกรรม'}${detail.isEmpty ? '' : ' • $detail'}$source';
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    _activityCard(
-                      title: 'รายการเคลื่อนไหว การเงิน',
-                      icon: Icons.account_balance_wallet,
-                      color: Colors.teal,
-                      items:
-                          [
-                            ...List<Map<String, dynamic>>.from(
-                              d['recentTransactions'] ?? const [],
-                            ),
-                            ...List<Map<String, dynamic>>.from(
-                              d['recentFuelRecords'] ?? const [],
-                            ).map(
-                              (x) => {
-                                ...x,
-                                'source': 'fuel',
-                                'type': 'expense',
-                                'category': 'น้ำมันเชื้อเพลิง',
-                              },
-                            ),
-                          ]..sort(
-                            (a, b) => (b['date'] ?? '').toString().compareTo(
-                              (a['date'] ?? '').toString(),
-                            ),
-                          ),
-                      line: (x) {
-                        final amount = x['amount'] ?? 0;
-                        final fuel = x['source'] == 'fuel';
-                        final vehicle =
-                            (x['vehicleName'] ?? x['vehicleId'] ?? '')
-                                .toString();
-                        final plot = (x['plotName'] ?? '').toString().trim();
-                        final source = plot.isEmpty ? '' : ' • $plot';
-                        final detail = fuel
-                            ? 'เติมน้ำมัน ${x['fuelType'] ?? ''}${vehicle.isEmpty ? '' : ' • $vehicle'}'
-                            : '${x['category'] ?? ''}';
-                        return '${x['type'] == 'income' ? 'รายรับ' : 'รายจ่าย'} • $detail • $amount บาท$source';
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
   }
 
-  Widget _financeSummary(Map<String, dynamic> d) => Card(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFDDF3E2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.account_balance_wallet_outlined,
-                  color: Color(0xFF176B45),
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'การเงินเดือนนี้',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      'สรุปรายรับและรายจ่ายของฟาร์ม',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF708078)),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right, color: Color(0xFF9AA9A0)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _moneyTile(
-                  'รายรับ',
-                  d['income'] ?? 0,
-                  Icons.arrow_downward,
-                  const Color(0xFF167A4D),
-                  const Color(0xFFE8F7EB),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _moneyTile(
-                  'รายจ่าย',
-                  d['expense'] ?? 0,
-                  Icons.arrow_upward,
-                  const Color(0xFFC45252),
-                  const Color(0xFFFFEEEE),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _moneyTile(
-    String label,
-    dynamic amount,
-    IconData icon,
-    Color color,
-    Color background,
-  ) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, color: color, size: 19),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                '$amount บาท',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _welcomeCard() {
-    final session = context.read<ApiSession>();
+  // ---------------------------------------------------------------- hero
+  Widget _hero(BuildContext context, ApiSession session) {
     final email = session.user?.email ?? '';
     final profileName = session.user?.firstName?.trim() ?? '';
     final emailName = email.contains('@') ? email.split('@').first : email;
@@ -321,16 +267,16 @@ class _DashboardState extends State<DashboardScreen> {
         : (emailName.isEmpty ? 'เกษตรกร' : emailName);
     final date = ThaiDate.format(DateTime.now(), includeWeekday: true);
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+      padding: const EdgeInsets.fromLTRB(18, 12, 12, 42),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF087548), Color(0xFF15945F)],
+          colors: [Color(0xFF0A7A4B), Color(0xFF17995F)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(30),
-          bottomRight: Radius.circular(30),
+          bottomLeft: Radius.circular(28),
+          bottomRight: Radius.circular(28),
         ),
       ),
       child: Column(
@@ -341,21 +287,30 @@ class _DashboardState extends State<DashboardScreen> {
               Expanded(
                 child: Text(
                   date,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Color(0xD9FFFFFF),
                     fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
-              const NotificationBell(iconColor: Colors.white),
+              NotificationBell(
+                key: ValueKey('bell-$_bellToken'),
+                iconColor: Colors.white,
+              ),
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, color: Colors.white),
+                padding: EdgeInsets.zero,
                 tooltip: 'เมนูบัญชี',
+                icon: const Icon(Icons.more_vert, color: Colors.white),
                 onSelected: (value) {
                   if (value == 'sync') session.syncOfflineQueue();
                   if (value == 'settings') {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const SettingsScreen(),
+                      ),
                     );
                   }
                   if (value == 'logout') session.logout();
@@ -366,10 +321,7 @@ class _DashboardState extends State<DashboardScreen> {
                       value: 'sync',
                       child: Text('ซิงค์รายการค้าง'),
                     ),
-                  const PopupMenuItem(
-                    value: 'settings',
-                    child: Text('ตั้งค่า'),
-                  ),
+                  const PopupMenuItem(value: 'settings', child: Text('ตั้งค่า')),
                   const PopupMenuItem(
                     value: 'logout',
                     child: Text('ออกจากระบบ'),
@@ -378,74 +330,1340 @@ class _DashboardState extends State<DashboardScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 0),
           Text(
             'สวัสดี, คุณ$displayName',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 23,
+              fontSize: 21.5,
               fontWeight: FontWeight.w800,
+              height: 1.35,
+              letterSpacing: -0.2,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 2),
           const Text(
-            'จัดการฟาร์มของคุณได้ง่ายขึ้นในที่เดียว',
+            'ภาพรวมฟาร์มและการแจ้งเตือนของคุณ',
             style: TextStyle(
               color: Color(0xF2FFFFFF),
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
             ),
-          ),
-          const Text(
-            'ภาพรวมฟาร์มของคุณ',
-            style: TextStyle(color: Color(0xD9FFFFFF), fontSize: 12),
           ),
         ],
       ),
     );
   }
 
-  Widget _card(
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-  ) => SizedBox(
-    width: ((MediaQuery.sizeOf(context).width - 44) / 2).clamp(140.0, 180.0),
-    child: Card(
+  // -------------------------------------------------------------- to-do
+  Widget _todoCard(
+    BuildContext context,
+    _HomeData data,
+    ApiSession session,
+  ) {
+    final today = _today();
+    final tasks =
+        List<Map<String, dynamic>>.from(data.d['recentTasks'] ?? const [])
+            .where(
+              (t) => t['status'] != 'completed' && t['status'] != 'cancelled',
+            )
+            .toList()
+          ..sort(
+            (a, b) => (a['dueDate'] ?? '').toString().compareTo(
+              (b['dueDate'] ?? '').toString(),
+            ),
+          );
+    final counts = <String, int>{
+      'overdue': 0,
+      'today': 0,
+      'tomorrow': 0,
+      'later': 0,
+    };
+    for (final t in tasks) {
+      final b = _bucket(_parseDate(t['dueDate']), today);
+      counts[b] = (counts[b] ?? 0) + 1;
+    }
+    final unread = data.notifications.where((n) => !n.isRead).toList();
+    final hasQueue = session.pendingQueueCount > 0;
+    final children = <Widget>[];
+
+    children.add(
+      Row(
+        children: [
+          _secIcon(Icons.notifications_none_rounded),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ต้องทำ',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _ink,
+                    height: 1.3,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+                SizedBox(height: 1),
+                Text(
+                  'งานค้างและการแจ้งเตือนของคุณ',
+                  style: TextStyle(fontSize: 11.5, color: _muted, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          _pill(
+            tasks.isEmpty ? 'ครบแล้ว' : '${tasks.length} งานค้าง',
+            bg: _green50,
+            fg: _green800,
+          ),
+        ],
+      ),
+    );
+
+    if (tasks.isEmpty) {
+      children.add(
+        const Padding(
+          padding: EdgeInsets.fromLTRB(2, 12, 2, 10),
+          child: Row(
+            children: [
+              _SquareIcon(
+                icon: Icons.check_rounded,
+                bg: _greenSoft,
+                fg: _green800,
+                size: 32,
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'ไม่มีงานค้างแล้ว',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: _ink,
+                      ),
+                    ),
+                    SizedBox(height: 1),
+                    Text(
+                      'งานในตารางถูกบันทึกผลครบทุกอย่าง',
+                      style: TextStyle(fontSize: 11, color: _muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 4),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _countChip(
+                'เลยกำหนด',
+                counts['overdue']!,
+                bg: _redSoft,
+                fg: _red,
+                dot: const Color(0xFFD9534F),
+              ),
+              _countChip(
+                'วันนี้',
+                counts['today']!,
+                bg: _amberSoft,
+                fg: _amber,
+                dot: const Color(0xFFD99A26),
+              ),
+              _countChip(
+                'พรุ่งนี้',
+                counts['tomorrow']!,
+                bg: _greenSoft,
+                fg: _green800,
+                dot: const Color(0xFF2E9C6B),
+              ),
+              if (counts['later']! > 0)
+                _countChip(
+                  'ล่วงหน้า',
+                  counts['later']!,
+                  bg: _green50,
+                  fg: _green800,
+                  dot: _subtle,
+                ),
+            ],
+          ),
+        ),
+      );
+      for (var i = 0; i < tasks.length; i++) {
+        if (i > 0) {
+          children.add(const Divider(height: 1, color: _lineSoft));
+        }
+        children.add(_taskRow(tasks[i], today));
+      }
+    }
+
+    if (unread.isNotEmpty || hasQueue) {
+      children.add(
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Divider(height: 1),
+        ),
+      );
+      children.add(
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 8, 4, 0),
+          child: Text(
+            'การแจ้งเตือน',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: _subtle,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ),
+      );
+      var first = true;
+      for (final n in unread.take(2)) {
+        if (!first) children.add(const Divider(height: 1));
+        first = false;
+        children.add(_notificationRow(context, n));
+      }
+      if (hasQueue) {
+        if (!first) children.add(const Divider(height: 1));
+        children.add(_queueRow(context, session));
+      }
+    }
+
+    children.add(
+      const Padding(padding: EdgeInsets.only(top: 4), child: Divider(height: 1)),
+    );
+    children.add(
+      Center(
+        child: TextButton(
+          onPressed: _openNotifications,
+          style: _linkStyle,
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('ดูการแจ้งเตือนทั้งหมด'),
+              SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 4,
+      shadowColor: const Color(0x33093F25),
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: _line),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 13, 14, 4),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  Widget _taskRow(Map<String, dynamic> t, DateTime today) {
+    final due = _parseDate(t['dueDate']);
+    final b = _bucket(due, today);
+    final IconData icon;
+    final Color bg;
+    final Color fg;
+    final Color pillBg;
+    final Color pillFg;
+    switch (b) {
+      case 'overdue':
+        icon = Icons.warning_amber_rounded;
+        bg = _redSoft;
+        fg = const Color(0xFFC04646);
+        pillBg = _redSoft;
+        pillFg = _red;
+      case 'today':
+        icon = Icons.schedule_rounded;
+        bg = _amberSoft;
+        fg = _amberInk;
+        pillBg = _amberSoft;
+        pillFg = _amber;
+      case 'tomorrow':
+        icon = Icons.event_available_rounded;
+        bg = _greenSoft;
+        fg = _green800;
+        pillBg = _greenSoft;
+        pillFg = _green800;
+      default:
+        icon = Icons.event_note_rounded;
+        bg = _greenSoft;
+        fg = _green800;
+        pillBg = _greenSoft;
+        pillFg = _green800;
+    }
+    final String pill;
+    if (b == 'overdue' && due != null) {
+      pill = 'เลยกำหนด ${today.difference(due).inDays} วัน';
+    } else if (b == 'today') {
+      pill = 'วันนี้';
+    } else if (b == 'tomorrow') {
+      pill = 'พรุ่งนี้';
+    } else {
+      pill = due == null ? 'ไม่มีกำหนด' : _shortDate(due);
+    }
+    final plot = _clean(t['plotName']);
+    final meta = [if (plot.isNotEmpty) plot, if (due != null) 'กำหนด ${_shortDate(due)}'].join(' · ');
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _completeDashboardTask(t),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(11),
+            _SquareIcon(icon: icon, bg: bg, fg: fg, size: 32),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _clean(t['name']).isEmpty ? 'งาน' : _clean(t['name']),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                      height: 1.35,
+                    ),
+                  ),
+                  if (meta.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: _muted,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              child: Icon(icon, color: color, size: 21),
             ),
-            const SizedBox(height: 3),
-            Text(
-              title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13),
-            ),
-            Text(
-              value,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 2.5,
+                ),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  pill,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: pillFg,
+                    height: 1.4,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _notificationRow(BuildContext context, FarmerNotification n) {
+    final isAnnounce = n.announcementType != null;
+    final source = isAnnounce ? 'ประกาศจากผู้ดูแลระบบ' : 'แจ้งเตือนจากตารางงาน';
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: _openNotifications,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SquareIcon(
+              icon: isAnnounce
+                  ? Icons.campaign_outlined
+                  : Icons.notifications_active_outlined,
+              bg: _blueSoft,
+              fg: _blue,
+              size: 30,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    n.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _ink,
+                      height: 1.4,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Text(
+                      '$source · ยังไม่อ่าน · ${_timeAgo(n.createdAt)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: _muted,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              width: 7,
+              height: 7,
+              margin: const EdgeInsets.only(top: 5),
+              decoration: const BoxDecoration(
+                color: Color(0xFFE5484D),
+                shape: BoxShape.circle,
+              ),
+            ),
+            TextButton(
+              onPressed: _openNotifications,
+              style: TextButton.styleFrom(
+                foregroundColor: _green700,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('อ่าน'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _queueRow(BuildContext context, ApiSession session) {
+    final pending = session.pendingQueueCount;
+    final blocked = session.blockedQueueCount;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SquareIcon(
+            icon: Icons.cloud_sync_outlined,
+            bg: _amberSoft,
+            fg: _amberInk,
+            size: 30,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ข้อมูลรอซิงค์ $pending รายการ',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: _ink,
+                    height: 1.4,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    blocked > 0
+                        ? 'มีรายการซิงค์ติดปัญหา $blocked รายการ · ต้องแก้ไขแล้วลองใหม่'
+                        : 'บันทึกตอนออฟไลน์ · จะส่งเมื่อออนไลน์',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: _muted,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () async {
+              await session.syncOfflineQueue();
+              if (mounted) _reloadData();
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: _green700,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            child: const Text('ซิงค์ตอนนี้'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- KPI
+  Widget _kpiGrid(Map<String, dynamic> d) {
+    final profit = _toDouble(d['profit']);
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _kpiTile(
+                icon: Icons.map_outlined,
+                label: 'แปลงเกษตร',
+                value: _fmtNum(d['plots']),
+                unit: 'แปลง',
+                note: 'ทั้งหมดในบัญชีของคุณ',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiTile(
+                icon: Icons.crop_square_rounded,
+                label: 'พื้นที่รวม',
+                value: _fmtNum(d['totalArea']),
+                unit: 'ไร่',
+                note: 'รวมทุกแปลง',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _kpiTile(
+                icon: Icons.autorenew_rounded,
+                label: 'รอบที่ดำเนินอยู่',
+                value: _fmtNum(d['activeCycles']),
+                unit: 'รอบ',
+                note: 'รอบการผลิตที่กำลังทำ',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiTile(
+                icon: Icons.account_balance_wallet_outlined,
+                label: 'กำไรสุทธิ',
+                value: _fmtNum(d['profit']),
+                unit: 'บาท',
+                note: 'รายรับ − รายจ่าย · เดือนนี้',
+                valueColor: profit >= 0 ? const Color(0xFF0F7C51) : _red,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _kpiTile({
+    required IconData icon,
+    required String label,
+    required String value,
+    required String unit,
+    required String note,
+    Color valueColor = _ink,
+  }) => Container(
+    padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: _line),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 14, color: _green700),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 7),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
+                    height: 1.15,
+                    letterSpacing: -0.4,
+                    color: valueColor,
+                  ),
+                ),
+                TextSpan(
+                  text: ' $unit',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: _muted,
+                  ),
+                ),
+              ],
+            ),
+            maxLines: 1,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          note,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 10.5,
+            color: _subtle,
+            height: 1.35,
+          ),
+        ),
+      ],
     ),
   );
 
+  // ------------------------------------------------------------ finance
+  Widget _financeCard(Map<String, dynamic> d) {
+    final now = DateTime.now();
+    final from = DateTime(now.year, now.month, 1);
+    final period = '${from.day}–${now.day} ${DateFormat('MMM', 'th').format(now)} ${now.year + 543}';
+    final cats = List<Map<String, dynamic>>.from(
+      d['expenseByCategory'] ?? const [],
+    );
+    final total = cats.fold<double>(0, (s, e) => s + _toDouble(e['amount']));
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              _secIcon(Icons.account_balance_wallet_outlined),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'การเงินเดือนนี้',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                        height: 1.3,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                    SizedBox(height: 1),
+                    Text(
+                      'สรุปรายรับและรายจ่ายของฟาร์ม',
+                      style: TextStyle(fontSize: 11.5, color: _muted, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+              _pill(period, bg: _green25, fg: _muted),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _finTile(
+                  income: true,
+                  amount: _fmtNum(d['income']),
+                  sub: 'ทั้งหมดในช่วงนี้',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _finTile(
+                  income: false,
+                  amount: _fmtNum(d['expense']),
+                  sub: 'รวมน้ำมันเชื้อเพลิง ${_fmtNum(d['fuelSpend'])} บาท',
+                ),
+              ),
+            ],
+          ),
+          if (cats.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 14, 2, 2),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'รายจ่ายตามหมวด',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'สัดส่วนของรายจ่ายทั้งหมด',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: _subtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (final e in cats) _barRow(e, total),
+          ],
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Divider(height: 1),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _openFinance,
+              style: _linkStyle.copyWith(
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('ดูรายละเอียดการเงิน'),
+                  SizedBox(width: 2),
+                  Icon(Icons.chevron_right_rounded, size: 16),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _finTile({
+    required bool income,
+    required String amount,
+    required String sub,
+  }) {
+    final labelColor = income ? const Color(0xFF156640) : const Color(0xFFA83E3E);
+    final amountColor = income ? const Color(0xFF0F7C51) : _red;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
+      decoration: BoxDecoration(
+        color: income ? const Color(0xFFEAF6EE) : const Color(0xFFFDEFEF),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                income
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
+                size: 13,
+                color: labelColor,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                income ? 'รายรับ' : 'รายจ่าย',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: labelColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 1),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: amount,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                      color: amountColor,
+                    ),
+                  ),
+                  const TextSpan(
+                    text: ' บาท',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: _muted,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Text(
+              sub,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                color: _muted,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _barRow(Map<String, dynamic> e, double total) {
+    final label = _clean(e['category']).isEmpty
+        ? 'อื่น ๆ'
+        : _clean(e['category']);
+    final amt = _toDouble(e['amount']);
+    final pct = total > 0 ? amt / total : 0.0;
+    final pctText = (pct * 100).round();
+    final barValue = pct > 1 ? 1.0 : pct;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2F4338),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '${_fmtNum(e['amount'])} บาท · $pctText%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _muted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: barValue,
+              minHeight: 6,
+              backgroundColor: _lineSoft,
+              valueColor: const AlwaysStoppedAnimation<Color>(_barGreen),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------- feed
+  Widget _feedCard(Map<String, dynamic> d) {
+    final entries = _buildFeed(d);
+    final filtered = _feedFilter == _FeedFilter.all
+        ? entries
+        : entries.where((e) => e.type == _feedFilter).toList();
+    final children = <Widget>[
+      Row(
+        children: [
+          _secIcon(Icons.eco_outlined),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ความเคลื่อนไหวล่าสุด',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _ink,
+                    height: 1.3,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+                SizedBox(height: 1),
+                Text(
+                  'งาน กิจกรรม ตรวจแปลง การเงิน และเชื้อเพลิง',
+                  style: TextStyle(fontSize: 11.5, color: _muted, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final f in _FeedFilter.values)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _filterChip(f),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 2),
+      if (filtered.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 18),
+          child: Center(
+            child: Text(
+              'ไม่มีความเคลื่อนไหวในหมวดนี้',
+              style: TextStyle(fontSize: 12.5, color: _muted),
+            ),
+          ),
+        )
+      else
+        for (var i = 0; i < filtered.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
+          _feedRow(filtered[i]),
+        ],
+      const Divider(height: 1),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          onPressed: _openWork,
+          style: _linkStyle.copyWith(
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('ดูกิจกรรมทั้งหมด'),
+              SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 16),
+            ],
+          ),
+        ),
+      ),
+    ];
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  List<_FeedEntry> _buildFeed(Map<String, dynamic> d) {
+    final now = DateTime.now();
+    final entries = <_FeedEntry>[];
+    for (final t in List<Map<String, dynamic>>.from(
+      d['recentTasks'] ?? const [],
+    )) {
+      final due = _parseDate(t['dueDate']);
+      final created = _parseDate(t['createdAt']);
+      final status = _clean(t['status']);
+      final done = status == 'completed';
+      final overdue = !done && due != null && due.isBefore(_today());
+      final plot = _clean(t['plotName']);
+      final parts = <String>[
+        done ? 'เสร็จแล้ว' : 'งานค้าง',
+        if (plot.isNotEmpty) plot,
+      ];
+      entries.add(
+        _FeedEntry(
+          type: _FeedFilter.task,
+          title: _clean(t['name']).isEmpty ? 'งาน' : _clean(t['name']),
+          meta: parts.join(' · '),
+          side: done
+              ? 'เสร็จแล้ว'
+              : (overdue ? 'เลยกำหนด' : (due != null ? _shortDate(due) : '')),
+          sideKind: overdue ? _SideKind.warn : _SideKind.normal,
+          sortDate: due ?? created ?? now,
+          icon: Icons.checklist_rounded,
+          iconBg: _amberSoft,
+          iconFg: _amberInk,
+        ),
+      );
+    }
+    for (final a in List<Map<String, dynamic>>.from(
+      d['recentActivities'] ?? const [],
+    )) {
+      final date = _parseDate(a['date']);
+      final created = _parseDate(a['createdAt']);
+      final type = _clean(a['type']);
+      final desc = _clean(a['description']);
+      final plot = _clean(a['plotName']);
+      final parts = <String>[
+        'กิจกรรม',
+        if (type.isNotEmpty) type,
+        if (plot.isNotEmpty) plot,
+      ];
+      entries.add(
+        _FeedEntry(
+          type: _FeedFilter.activity,
+          title: desc.isNotEmpty ? desc : (type.isNotEmpty ? type : 'กิจกรรม'),
+          meta: parts.join(' · '),
+          side: date == null ? '' : _shortDate(date),
+          sideKind: _SideKind.normal,
+          sortDate: date ?? created ?? now,
+          icon: Icons.eco_outlined,
+          iconBg: _greenSoft,
+          iconFg: _green800,
+        ),
+      );
+    }
+    for (final i in List<Map<String, dynamic>>.from(
+      d['recentInspections'] ?? const [],
+    )) {
+      final date = _parseDate(i['inspectionDate']);
+      final created = _parseDate(i['createdAt']);
+      final status = _clean(i['overallStatus']);
+      final statusTh = status == 'good' ? 'สภาพปกติ' : status;
+      final plot = _clean(i['plotName']);
+      final cycle = _clean(i['cycleName']);
+      final notes = _clean(i['notes']);
+      final parts = <String>[
+        if (statusTh.isNotEmpty) statusTh,
+        if (plot.isNotEmpty) plot,
+        if (cycle.isNotEmpty) cycle,
+        if (notes.isNotEmpty) notes,
+      ];
+      entries.add(
+        _FeedEntry(
+          type: _FeedFilter.inspection,
+          title: 'ตรวจแปลง',
+          meta: parts.isEmpty ? 'บันทึกการตรวจแปลง' : parts.join(' · '),
+          side: date == null ? '' : _shortDate(date),
+          sideKind: _SideKind.normal,
+          sortDate: date ?? created ?? now,
+          icon: Icons.visibility_outlined,
+          iconBg: _blueSoft,
+          iconFg: _blue,
+        ),
+      );
+    }
+    for (final x in List<Map<String, dynamic>>.from(
+      d['recentTransactions'] ?? const [],
+    )) {
+      final date = _parseDate(x['date']);
+      final created = _parseDate(x['createdAt']);
+      final income = _clean(x['type']) == 'income';
+      final item = _clean(x['item']);
+      final cat = _clean(x['category']);
+      final plot = _clean(x['plotName']);
+      final parts = <String>[
+        income ? 'รายรับ' : 'รายจ่าย',
+        if (cat.isNotEmpty) cat,
+        if (plot.isNotEmpty) plot,
+      ];
+      entries.add(
+        _FeedEntry(
+          type: _FeedFilter.finance,
+          title: item.isNotEmpty
+              ? item
+              : (cat.isNotEmpty ? cat : (income ? 'รายรับ' : 'รายจ่าย')),
+          meta: parts.join(' · '),
+          side: '${income ? '+' : '−'}${_fmtNum(x['amount'])}',
+          sideKind: income ? _SideKind.income : _SideKind.expense,
+          sortDate: date ?? created ?? now,
+          icon: Icons.account_balance_wallet_outlined,
+          iconBg: const Color(0xFFE4F4F1),
+          iconFg: const Color(0xFF0F7C6B),
+        ),
+      );
+    }
+    for (final f in List<Map<String, dynamic>>.from(
+      d['recentFuelRecords'] ?? const [],
+    )) {
+      final date = _parseDate(f['date']);
+      final vehicle = _clean(f['vehicleName']);
+      final fuelType = _clean(f['fuelType']);
+      final details = _clean(f['details']);
+      final parts = <String>[
+        if (vehicle.isNotEmpty) vehicle,
+        if (details.isNotEmpty) details,
+      ];
+      entries.add(
+        _FeedEntry(
+          type: _FeedFilter.fuel,
+          title: 'เติมน้ำมัน${fuelType.isEmpty ? '' : fuelType}',
+          meta: parts.isEmpty ? 'บันทึกเชื้อเพลิง' : parts.join(' · '),
+          side: '−${_fmtNum(f['amount'])}',
+          sideKind: _SideKind.expense,
+          sortDate: date ?? now,
+          icon: Icons.local_gas_station_outlined,
+          iconBg: const Color(0xFFFBEFE3),
+          iconFg: const Color(0xFFA05A1E),
+        ),
+      );
+    }
+    entries.sort((a, b) => b.sortDate.compareTo(a.sortDate));
+    return entries;
+  }
+
+  Widget _feedRow(_FeedEntry e) {
+    final sideColor = switch (e.sideKind) {
+      _SideKind.income => const Color(0xFF0F7C51),
+      _SideKind.expense => _red,
+      _SideKind.warn => const Color(0xFFB5811F),
+      _SideKind.normal => _subtle,
+    };
+    final sideWeight = e.sideKind == _SideKind.normal
+        ? FontWeight.w600
+        : FontWeight.w800;
+    final sideSize = e.sideKind == _SideKind.normal ? 11.0 : 12.0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: _SquareIcon(
+              icon: e.icon,
+              bg: e.iconBg,
+              fg: e.iconFg,
+              size: 32,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  e.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: _ink,
+                    height: 1.4,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    e.meta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: _muted,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (e.side.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 10, top: 2),
+              child: Text(
+                e.side,
+                style: TextStyle(
+                  fontSize: sideSize,
+                  fontWeight: sideWeight,
+                  color: sideColor,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(_FeedFilter f) {
+    final selected = _feedFilter == f;
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => setState(() => _feedFilter = f),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? _green800 : Colors.white,
+          border: Border.all(color: selected ? _green800 : _line),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          _feedLabels[f] ?? '',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            color: selected ? Colors.white : const Color(0xFF4E6358),
+            height: 1.5,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ shared
+  ButtonStyle get _linkStyle => TextButton.styleFrom(
+    foregroundColor: _green700,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    minimumSize: Size.zero,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+  );
+
+  Widget _card({required Widget child}) => Card(
+    margin: EdgeInsets.zero,
+    elevation: 0,
+    color: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: const BorderSide(color: _line),
+    ),
+    child: Padding(padding: const EdgeInsets.all(14), child: child),
+  );
+
+  Widget _secIcon(IconData icon) => Container(
+    width: 34,
+    height: 34,
+    decoration: BoxDecoration(
+      color: _green50,
+      borderRadius: BorderRadius.circular(11),
+    ),
+    child: Icon(icon, size: 19, color: _green800),
+  );
+
+  Widget _pill(String text, {required Color bg, required Color fg}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            color: fg,
+            height: 1.2,
+          ),
+        ),
+      );
+
+  Widget _countChip(
+    String label,
+    int count, {
+    required Color bg,
+    required Color fg,
+    required Color dot,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          '$label $count',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: fg,
+            height: 1.5,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  // -------------------------------------------------------- task dialog
   Future<void> _completeDashboardTask(Map<String, dynamic> item) async {
     final id = item['id']?.toString();
     if (id == null || id.isEmpty) return;
@@ -473,7 +1691,7 @@ class _DashboardState extends State<DashboardScreen> {
         }
       }
       if (!mounted) return;
-      setState(() => future = context.read<ApiSession>().api.dashboard());
+      _reloadData();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('บันทึกสำเร็จแล้ว$uploadMessage')));
@@ -571,60 +1789,27 @@ class _DashboardState extends State<DashboardScreen> {
     noteController.dispose();
     return result;
   }
+}
 
-  Widget _activityCard({
-    required String title,
-    required IconData icon,
-    required Color color,
-    required List<Map<String, dynamic>> items,
-    required String Function(Map<String, dynamic>) line,
-    String dateKey = 'date',
-    Future<void> Function(Map<String, dynamic>)? action,
-  }) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: color),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (items.isEmpty)
-            const Text(
-              'ยังไม่มีรายการเคลื่อนไหว',
-              style: TextStyle(color: Colors.grey),
-            )
-          else
-            ...items
-                .take(5)
-                .map(
-                  (x) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.chevron_right, color: color),
-                    title: Text(line(x)),
-                    subtitle: Text('${x[dateKey] ?? ''}'),
-                    trailing: action != null && x['status'] != 'completed'
-                        ? FilledButton.tonal(
-                            onPressed: () => action(x),
-                            child: const Text('สำเร็จ'),
-                          )
-                        : null,
-                  ),
-                ),
-        ],
-      ),
+class _SquareIcon extends StatelessWidget {
+  final IconData icon;
+  final Color bg;
+  final Color fg;
+  final double size;
+  const _SquareIcon({
+    required this.icon,
+    required this.bg,
+    required this.fg,
+    this.size = 32,
+  });
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
     ),
+    child: Icon(icon, size: 17, color: fg),
   );
 }

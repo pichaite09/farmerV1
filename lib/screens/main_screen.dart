@@ -104,7 +104,7 @@ class _MainScreenState extends State<MainScreen> {
             ),
       body: Column(
         children: [
-          if (session.pendingQueueCount > 0)
+          if (pageIndex != 0 && session.pendingQueueCount > 0)
             MaterialBanner(
               content: Text(
                 session.blockedQueueCount > 0
