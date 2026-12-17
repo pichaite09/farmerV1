@@ -247,7 +247,11 @@ class FarmerEmptyState extends StatelessWidget {
             Text(
               subtitle!,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12.5, color: kMuted, height: 1.5),
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: kMuted,
+                height: 1.5,
+              ),
             ),
           ],
           if (actionLabel != null && onAction != null) ...[
@@ -451,10 +455,16 @@ class FarmerAppBar extends StatelessWidget implements PreferredSizeWidget {
 
 /// แถบแท็บแบบ chip rail — แท็บที่เลือกเป็นเม็ดสีเขียว ตัวอื่นอยู่ในรางขาวขอบบาง
 class FarmerTabBar extends StatelessWidget {
-  const FarmerTabBar({super.key, required this.tabs, this.scrollable = false});
+  const FarmerTabBar({
+    super.key,
+    required this.tabs,
+    this.scrollable = false,
+    this.controller,
+  });
 
   final List<Widget> tabs;
   final bool scrollable;
+  final TabController? controller;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -467,11 +477,10 @@ class FarmerTabBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
       ),
       child: TabBar(
+        controller: controller,
         isScrollable: scrollable,
         tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
-        labelPadding: scrollable
-            ? const EdgeInsets.symmetric(horizontal: 12)
-            : null,
+        labelPadding: EdgeInsets.symmetric(horizontal: scrollable ? 12 : 4),
         dividerColor: Colors.transparent,
         indicatorSize: TabBarIndicatorSize.tab,
         indicator: const BoxDecoration(
@@ -480,7 +489,10 @@ class FarmerTabBar extends StatelessWidget {
         ),
         labelColor: Colors.white,
         unselectedLabelColor: kMuted,
-        labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        labelStyle: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+        ),
         unselectedLabelStyle: const TextStyle(
           fontSize: 12.5,
           fontWeight: FontWeight.w600,

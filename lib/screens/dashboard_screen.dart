@@ -7,12 +7,19 @@ import '../models/api_models.dart';
 import '../services/api_session.dart';
 import '../services/offline_queue.dart';
 import '../utils/thai_date.dart';
+import '../providers/active_cycle.dart';
+import '../providers/completeness_provider.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/completeness_actions.dart';
+import '../widgets/quick_form.dart';
+import 'completeness_screen.dart';
+import 'fuel_management_screen.dart' show showNewFuelDialog;
+import 'field_inspections_screen.dart' show showNewFieldInspectionDialog;
 import 'finance_screen.dart';
 import 'activities_screen.dart';
 import 'notification_screen.dart';
 import 'settings_screen.dart';
-import 'work_screen.dart';
+import 'work_hub_screen.dart';
 
 final _thousands = NumberFormat('#,##0.##', 'en');
 
@@ -143,7 +150,27 @@ class _DashboardState extends State<DashboardScreen> {
 
   Future<void> _refresh() async {
     _reloadData();
+    _syncCompleteness();
     await future;
+  }
+
+  Future<void> _openCompleteness() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const CompletenessScreen()));
+    if (mounted) _reloadData();
+  }
+
+  Future<void> _quickForm(Future<bool?> Function() open) async {
+    final ok = await open();
+    if (ok == true && mounted) {
+      _reloadData();
+      await maybeRead<CompletenessController>(context)?.load();
+    }
+  }
+
+  Future<void> _syncCompleteness() async {
+    await maybeRead<CompletenessController>(context)?.load();
   }
 
   Future<void> _openNotifications() async {
@@ -164,15 +191,11 @@ class _DashboardState extends State<DashboardScreen> {
     );
   }
 
-  void _openWork() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: const FarmerAppBar(title: 'งาน'),
-          body: const WorkScreen(),
-        ),
-      ),
+  Future<void> _openWork() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const Scaffold(body: WorkHubScreen())),
     );
+    if (mounted) _reloadData();
   }
 
   @override
@@ -222,6 +245,14 @@ class _DashboardState extends State<DashboardScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         _todoCard(context, data, session),
+                        const SizedBox(height: 12),
+                        CompletenessCard(
+                          maxGaps: 3,
+                          onViewAll: _openCompleteness,
+                          onChanged: () async => _reloadData(),
+                        ),
+                        const SizedBox(height: 12),
+                        _quickShortcuts(context),
                         const SizedBox(height: 12),
                         _kpiGrid(data.d),
                         const SizedBox(height: 12),
@@ -336,8 +367,180 @@ class _DashboardState extends State<DashboardScreen> {
               fontWeight: FontWeight.w500,
             ),
           ),
+          const SizedBox(height: 10),
+          _heroCycleChip(context),
         ],
       ),
+    );
+  }
+
+  Widget _heroCycleChip(BuildContext context) {
+    final ctl = context.watch<ActiveCycleController>();
+    final active = ctl.active;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: active == null
+            ? null
+            : () async {
+                final picked = await pickCycleId(
+                  context,
+                  cycles: ctl.cycles,
+                  selectedId: active.id,
+                );
+                if (picked == null || picked.isEmpty) return;
+                await ctl.select(picked);
+                if (mounted) _reloadData();
+              },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.13),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.agriculture_outlined,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'รอบปัจจุบัน · แตะเพื่อสลับรอบ',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.80),
+                        fontSize: 10.4,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                    Text(
+                      active == null
+                          ? 'ยังไม่มีรอบการผลิต'
+                          : '${active.name} · ${active.plotName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w800,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (active != null)
+                const Icon(
+                  Icons.expand_more_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickShortcuts(BuildContext context) {
+    Widget item(
+      IconData icon,
+      Color bg,
+      Color fg,
+      String label,
+      Future<bool?> Function() open,
+    ) => Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(15),
+            onTap: () => _quickForm(open),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: kLine),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FarmerSquareIcon(
+                    icon: icon,
+                    bg: bg,
+                    fg: fg,
+                    size: 34,
+                    iconSize: 18,
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11.2,
+                        fontWeight: FontWeight.w700,
+                        color: kInk,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        item(
+          Icons.eco_outlined,
+          kGreenSoft,
+          kGreen800,
+          'กิจกรรม',
+          () => showNewActivityDialog(context),
+        ),
+        item(
+          Icons.account_balance_wallet_outlined,
+          kAmberSoft,
+          kAmberInk,
+          'การเงิน',
+          () => showNewTransactionDialog(context),
+        ),
+        item(
+          Icons.local_gas_station_outlined,
+          kBlueSoft,
+          kBlue,
+          'เติมน้ำมัน',
+          () => showNewFuelDialog(context),
+        ),
+        item(
+          Icons.fact_check_outlined,
+          kGreenSoft,
+          kGreen800,
+          'ตรวจแปลง',
+          () => showNewFieldInspectionDialog(context),
+        ),
+      ],
     );
   }
 
@@ -659,9 +862,9 @@ class _DashboardState extends State<DashboardScreen> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Padding(
-              padding: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.only(top: 3),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 7,
@@ -678,6 +881,22 @@ class _DashboardState extends State<DashboardScreen> {
                     fontWeight: FontWeight.w800,
                     color: pillFg,
                     height: 1.4,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Tooltip(
+              message: 'ปิดงาน',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _completeDashboardTask(t),
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 21,
+                    color: kGreen700,
                   ),
                 ),
               ),
@@ -840,61 +1059,39 @@ class _DashboardState extends State<DashboardScreen> {
   }
 
   // ---------------------------------------------------------------- KPI
-  Widget _kpiGrid(Map<String, dynamic> d) {
-    final profit = _toDouble(d['profit']);
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _kpiTile(
-                icon: Icons.map_outlined,
-                label: 'แปลงเกษตร',
-                value: _fmtNum(d['plots']),
-                unit: 'แปลง',
-                note: 'ทั้งหมดในบัญชีของคุณ',
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _kpiTile(
-                icon: Icons.crop_square_rounded,
-                label: 'พื้นที่รวม',
-                value: _fmtNum(d['totalArea']),
-                unit: 'ไร่',
-                note: 'รวมทุกแปลง',
-              ),
-            ),
-          ],
+  Widget _kpiGrid(Map<String, dynamic> d) => Row(
+    children: [
+      Expanded(
+        child: _kpiTile(
+          icon: Icons.map_outlined,
+          label: 'แปลงเกษตร',
+          value: _fmtNum(d['plots']),
+          unit: 'แปลง',
+          note: 'ทั้งหมดในบัญชี',
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _kpiTile(
-                icon: Icons.autorenew_rounded,
-                label: 'รอบที่ดำเนินอยู่',
-                value: _fmtNum(d['activeCycles']),
-                unit: 'รอบ',
-                note: 'รอบการผลิตที่กำลังทำ',
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _kpiTile(
-                icon: Icons.account_balance_wallet_outlined,
-                label: 'กำไรสุทธิ',
-                value: _fmtNum(d['profit']),
-                unit: 'บาท',
-                note: 'รายรับ − รายจ่าย · เดือนนี้',
-                valueColor: profit >= 0 ? const Color(0xFF0F7C51) : kRed,
-              ),
-            ),
-          ],
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: _kpiTile(
+          icon: Icons.crop_square_rounded,
+          label: 'พื้นที่รวม',
+          value: _fmtNum(d['totalArea']),
+          unit: 'ไร่',
+          note: 'รวมทุกแปลง',
         ),
-      ],
-    );
-  }
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: _kpiTile(
+          icon: Icons.autorenew_rounded,
+          label: 'รอบที่ทำอยู่',
+          value: _fmtNum(d['activeCycles']),
+          unit: 'รอบ',
+          note: 'กำลังดำเนินการ',
+        ),
+      ),
+    ],
+  );
 
   Widget _kpiTile({
     required IconData icon,

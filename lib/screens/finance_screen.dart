@@ -9,6 +9,8 @@ import '../services/quick_draft.dart';
 import '../providers/active_cycle.dart';
 import '../widgets/farmer_ui.dart';
 import '../widgets/quick_form.dart';
+import '../providers/completeness_provider.dart';
+import 'finance_tabs.dart';
 
 String _day(DateTime d) => d.toIso8601String().split('T').first;
 final _thousands = NumberFormat('#,##0.##', 'en');
@@ -65,38 +67,23 @@ class FinanceScreen extends StatelessWidget {
   const FinanceScreen({super.key});
   @override
   Widget build(BuildContext c) => DefaultTabController(
-    length: 2,
+    length: 3,
     child: Column(
       children: [
         const FarmerTabBar(
           tabs: [
-            Tab(
-              height: 36,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.list_alt, size: 16),
-                  SizedBox(width: 6),
-                  Text('รายการ'),
-                ],
-              ),
-            ),
-            Tab(
-              height: 36,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.insights, size: 16),
-                  SizedBox(width: 6),
-                  Text('สรุปผล'),
-                ],
-              ),
-            ),
+            Tab(height: 36, child: Text('ภาพรวม')),
+            Tab(height: 36, child: Text('รายการ')),
+            Tab(height: 36, child: Text('เชื้อเพลิง')),
           ],
         ),
-        Expanded(
-          child: const TabBarView(
-            children: [TransactionsScreen(), SummaryScreen()],
+        const Expanded(
+          child: TabBarView(
+            children: [
+              FinanceOverviewTab(),
+              TransactionsScreen(),
+              FuelFinanceTab(),
+            ],
           ),
         ),
       ],
@@ -110,16 +97,42 @@ class TransactionsScreen extends StatefulWidget {
   State<TransactionsScreen> createState() => _TransactionsState();
 }
 
+class _TxBundle {
+  final List<FarmerTransaction> items;
+  final List<ProductionCycle> cycles;
+  final Map<String, String> cycleNames;
+  const _TxBundle(this.items, this.cycles, this.cycleNames);
+}
+
 class _TransactionsState extends State<TransactionsScreen> {
-  late Future<List<FarmerTransaction>> f;
+  late Future<_TxBundle> f;
+  final _searchCtl = TextEditingController();
+  String _filter = 'all';
+  String _query = '';
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
-  void _load() => f = context.read<ApiSession>().api.transactions();
+  @override
+  void dispose() {
+    _searchCtl.dispose();
+    super.dispose();
+  }
+
+  void _load() => f = _fetch();
   void _refresh() => setState(_load);
+
+  Future<_TxBundle> _fetch() async {
+    final api = context.read<ApiSession>().api;
+    final res = await Future.wait<dynamic>([api.transactions(), api.cycles()]);
+    final xs = res[0] as List<FarmerTransaction>;
+    final cs = res[1] as List<ProductionCycle>;
+    return _TxBundle(xs, cs, {for (final c in cs) c.id: c.name});
+  }
+
   Future<void> _form({FarmerTransaction? item}) async {
     final a = context.read<ApiSession>().api;
     final cs = await a.cycles();
@@ -138,22 +151,37 @@ class _TransactionsState extends State<TransactionsScreen> {
         initialCycleId: activeId,
       ),
     );
-    if (ok == true) _refresh();
+    if (ok == true) {
+      _refresh();
+      await maybeRead<CompletenessController>(context)?.load();
+    }
   }
 
   @override
-  Widget build(BuildContext c) => FutureBuilder<List<FarmerTransaction>>(
+  Widget build(BuildContext c) => FutureBuilder<_TxBundle>(
     future: f,
     builder: (c, s) {
       if (s.hasError) return Center(child: Text('โหลดไม่สำเร็จ: ${s.error}'));
       if (!s.hasData) return const Center(child: CircularProgressIndicator());
-      final xs = s.data!;
+      final b = s.data!;
+      final q = _query.trim().toLowerCase();
+      final xs = b.items.where((x) {
+        if (_filter == 'income' && x.type != 'income') return false;
+        if (_filter == 'expense' && x.type != 'expense') return false;
+        if (_filter == 'unlinked' && x.cycleId != null) return false;
+        if (q.isNotEmpty &&
+            !x.item.toLowerCase().contains(q) &&
+            !x.category.toLowerCase().contains(q)) {
+          return false;
+        }
+        return true;
+      }).toList();
       return Scaffold(
         floatingActionButton: FloatingActionButton(
           onPressed: () => _form(),
           child: const Icon(Icons.add),
         ),
-        body: xs.isEmpty
+        body: b.items.isEmpty
             ? FarmerEmptyState(
                 icon: Icons.receipt_long_outlined,
                 title: 'ยังไม่มีรายการ',
@@ -161,70 +189,189 @@ class _TransactionsState extends State<TransactionsScreen> {
                 actionLabel: 'เพิ่มรายการ',
                 onAction: () => _form(),
               )
-            : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-                itemCount: xs.length,
-                itemBuilder: (_, i) {
-                  final x = xs[i];
-                  final inc = x.type == 'income';
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: FarmerSquareIcon(
-                        icon: inc
-                            ? Icons.arrow_downward_rounded
-                            : Icons.arrow_upward_rounded,
-                        bg: inc ? kGreenSoft : kRedSoft,
-                        fg: inc ? const Color(0xFF0F7C51) : kRed,
-                      ),
-                      title: Text(x.item),
-                      subtitle: Text(
-                        '${x.category} • ${ThaiDate.format(x.date)}',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${inc ? '+' : '-'}${_money(x.amount)} บาท',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: inc ? const Color(0xFF0F7C51) : kRed,
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            onSelected: (v) async {
-                              if (v == 'edit') _form(item: x);
-                              if (v == 'delete' &&
-                                  await _confirm(c, 'ลบรายการ ${x.item}?')) {
-                                try {
-                                  await c.read<ApiSession>().api.delete(
-                                    '/transactions/${x.id}',
-                                  );
-                                  _refresh();
-                                } catch (e) {
-                                  if (mounted)
-                                    ScaffoldMessenger.of(c).showSnackBar(
-                                      SnackBar(
-                                        content: Text('ลบไม่สำเร็จ: $e'),
-                                      ),
-                                    );
-                                }
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'edit',
-                                child: Text('แก้ไข'),
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                    child: TextField(
+                      controller: _searchCtl,
+                      onChanged: (v) => setState(() => _query = v),
+                      decoration: InputDecoration(
+                        hintText: 'ค้นหารายการ / หมวดหมู่',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'ล้างคำค้น',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () {
+                                  _searchCtl.clear();
+                                  setState(() => _query = '');
+                                },
                               ),
-                              PopupMenuItem(value: 'delete', child: Text('ลบ')),
-                            ],
-                          ),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 7,
+                        runSpacing: 6,
+                        children: [
+                          for (final e in const {
+                            'all': 'ทั้งหมด',
+                            'income': 'รายรับ',
+                            'expense': 'รายจ่าย',
+                            'unlinked': 'ไม่ระบุรอบ',
+                          }.entries)
+                            QuickChipButton(
+                              label: e.value,
+                              selected: _filter == e.key,
+                              onTap: () => setState(() => _filter = e.key),
+                            ),
                         ],
                       ),
                     ),
-                  );
-                },
+                  ),
+                  Expanded(
+                    child: xs.isEmpty
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text(
+                                'ไม่พบรายการตามตัวกรอง',
+                                style: TextStyle(fontSize: 12.5, color: kMuted),
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+                            itemCount: xs.length,
+                            itemBuilder: (_, i) {
+                              final x = xs[i];
+                              final inc = x.type == 'income';
+                              final hasCycle = x.cycleId != null;
+                              final cycleLabel = hasCycle
+                                  ? (b.cycleNames[x.cycleId] ??
+                                        'ไม่ระบุชื่อรอบ')
+                                  : 'ไม่ระบุรอบ';
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                child: ListTile(
+                                  isThreeLine: true,
+                                  leading: FarmerSquareIcon(
+                                    icon: inc
+                                        ? Icons.arrow_downward_rounded
+                                        : Icons.arrow_upward_rounded,
+                                    bg: inc ? kGreenSoft : kRedSoft,
+                                    fg: inc ? const Color(0xFF0F7C51) : kRed,
+                                  ),
+                                  title: Text(x.item),
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${x.category} • ${ThaiDate.format(x.date)}',
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: hasCycle
+                                              ? kGreenSoft
+                                              : kAmberSoft,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          cycleLabel,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: hasCycle
+                                                ? kGreen800
+                                                : kAmber,
+                                            height: 1.4,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${inc ? '+' : '-'}${_money(x.amount)} บาท',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: inc
+                                              ? const Color(0xFF0F7C51)
+                                              : kRed,
+                                        ),
+                                      ),
+                                      PopupMenuButton<String>(
+                                        onSelected: (v) async {
+                                          if (v == 'edit') _form(item: x);
+                                          if (v == 'delete' &&
+                                              await _confirm(
+                                                c,
+                                                'ลบรายการ ${x.item}?',
+                                              )) {
+                                            try {
+                                              await c
+                                                  .read<ApiSession>()
+                                                  .api
+                                                  .delete(
+                                                    '/transactions/${x.id}',
+                                                  );
+                                              _refresh();
+                                              await maybeRead<
+                                                    CompletenessController
+                                                  >(c)
+                                                  ?.load();
+                                            } catch (e) {
+                                              if (mounted) {
+                                                ScaffoldMessenger.of(
+                                                  c,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      'ลบไม่สำเร็จ: $e',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                          }
+                                        },
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(
+                                            value: 'edit',
+                                            child: Text('แก้ไข'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'delete',
+                                            child: Text('ลบ'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               ),
       );
     },

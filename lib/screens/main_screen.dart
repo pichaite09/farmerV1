@@ -3,10 +3,12 @@ import 'package:provider/provider.dart';
 import '../services/api_session.dart';
 import '../providers/category_provider.dart';
 import '../providers/active_cycle.dart';
+import '../providers/completeness_provider.dart';
 import '../widgets/farmer_ui.dart';
 import '../widgets/quick_form.dart';
 import 'dashboard_screen.dart';
-import 'work_screen.dart';
+import 'work_hub_screen.dart';
+import 'farm_screen.dart';
 import 'finance_screen.dart';
 import 'fuel_management_screen.dart';
 import 'activities_screen.dart';
@@ -23,7 +25,7 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int index = 0;
   int _refreshEpoch = 0;
-  int get pageIndex => index > 2 ? index - 1 : index;
+  int get pageIndex => index >= 3 ? index - 1 : (index == 2 ? 1 : index);
   @override
   void initState() {
     super.initState();
@@ -31,6 +33,7 @@ class _MainScreenState extends State<MainScreen> {
       if (!mounted) return;
       context.read<CategoryProvider>().load();
       maybeRead<ActiveCycleController>(context)?.load();
+      maybeRead<CompletenessController>(context)?.load();
     });
   }
 
@@ -178,22 +181,23 @@ class _MainScreenState extends State<MainScreen> {
       saved = await showNewFieldInspectionDialog(context) == true;
     }
     if (saved && mounted) {
-      setState(() => _refreshEpoch++);
+      await maybeRead<CompletenessController>(context)?.load();
+      if (mounted) setState(() => _refreshEpoch++);
     }
   }
 
   final pages = const [
     DashboardScreen(),
-    WorkScreen(),
+    WorkHubScreen(),
     FinanceScreen(),
-    FuelManagementScreen(),
+    FarmScreen(),
   ];
-  final titles = const ['หน้าแรก', 'งาน', 'การเงิน', 'จัดการเชื้อเพลิง'];
+  final titles = const ['วันนี้', 'งาน', 'การเงิน', 'ฟาร์ม'];
   final subtitles = const [
     '',
-    'รอบผลิต กิจกรรม ตรวจแปลง ตารางงาน และแปลงเกษตร',
-    'รายการเคลื่อนไหวและสรุปการเงินของฟาร์ม',
-    'บันทึกเชื้อเพลิง ยานพาหนะ และสรุปค่าใช้จ่าย',
+    '',
+    'รายรับ–รายจ่าย รายการ และเชื้อเพลิง',
+    'ข้อมูลพื้นฐานและศูนย์ความครบถ้วน',
   ];
 
   Widget _tabHero(
@@ -270,9 +274,9 @@ class _MainScreenState extends State<MainScreen> {
     return Scaffold(
       body: Column(
         children: [
-          if (pageIndex != 0)
+          if (pageIndex >= 2)
             _tabHero(c, session, titles[pageIndex], subtitles[pageIndex]),
-          if (pageIndex != 0 && session.pendingQueueCount > 0)
+          if (pageIndex >= 2 && session.pendingQueueCount > 0)
             MaterialBanner(
               backgroundColor: kAmberSoft,
               leading: const Icon(Icons.cloud_off, color: kAmberInk),
@@ -316,7 +320,7 @@ class _MainScreenState extends State<MainScreen> {
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
-            label: 'หน้าแรก',
+            label: 'วันนี้',
           ),
           NavigationDestination(
             icon: Icon(Icons.agriculture_outlined),
@@ -326,7 +330,7 @@ class _MainScreenState extends State<MainScreen> {
           NavigationDestination(
             icon: Icon(Icons.add_circle_outline),
             selectedIcon: Icon(Icons.add_circle),
-            label: 'เพิ่มข้อมูล',
+            label: 'บันทึก',
           ),
           NavigationDestination(
             icon: Icon(Icons.account_balance_wallet_outlined),
@@ -334,9 +338,9 @@ class _MainScreenState extends State<MainScreen> {
             label: 'การเงิน',
           ),
           NavigationDestination(
-            icon: Icon(Icons.local_gas_station_outlined),
-            selectedIcon: Icon(Icons.local_gas_station),
-            label: 'เชื้อเพลิง',
+            icon: Icon(Icons.grid_view_outlined),
+            selectedIcon: Icon(Icons.grid_view_rounded),
+            label: 'ฟาร์ม',
           ),
         ],
       ),

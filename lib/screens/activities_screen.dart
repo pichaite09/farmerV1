@@ -40,7 +40,8 @@ Future<bool?> showNewActivityDialog(
 }
 
 class ActivitiesScreen extends StatefulWidget {
-  const ActivitiesScreen({super.key});
+  const ActivitiesScreen({super.key, this.cycleId});
+  final String? cycleId;
   @override
   State<ActivitiesScreen> createState() => _ActivitiesScreenState();
 }
@@ -55,7 +56,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   }
 
   void _load() {
-    future = context.read<ApiSession>().api.activities();
+    future = context.read<ApiSession>().api.activities(cycleId: widget.cycleId);
     context.read<ApiSession>().api.cycles().then((v) {
       if (mounted) setState(() => cycles = v);
     });
@@ -67,7 +68,8 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
       _msg('กรุณาสร้างรอบการผลิตก่อน');
       return;
     }
-    final activeId = maybeRead<ActiveCycleController>(context)?.active?.id;
+    final activeId =
+        widget.cycleId ?? maybeRead<ActiveCycleController>(context)?.active?.id;
     final ok = await showQuickPage<bool>(
       context,
       ActivityFormDialog(

@@ -51,7 +51,8 @@ Future<bool?> showNewTaskDialog(BuildContext context) async {
 }
 
 class ScheduleScreen extends StatefulWidget {
-  const ScheduleScreen({super.key});
+  const ScheduleScreen({super.key, this.cycleId});
+  final String? cycleId;
   @override
   State<ScheduleScreen> createState() => _ScheduleState();
 }
@@ -66,7 +67,7 @@ class _ScheduleState extends State<ScheduleScreen> {
   }
 
   void _load() {
-    f = context.read<ApiSession>().api.tasks();
+    f = context.read<ApiSession>().api.tasks(cycleId: widget.cycleId);
     cf = context.read<ApiSession>().api.cycles();
   }
 

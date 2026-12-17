@@ -46,7 +46,7 @@ Future<bool?> showNewFuelDialog(BuildContext context) async {
   }
   final res = await showQuickPage<bool>(
     context,
-    _FuelDialog(vehicles: vehicles),
+    FuelFormDialog(vehicles: vehicles),
   );
   return res ?? false;
 }
@@ -128,7 +128,7 @@ class _VehiclesState extends State<VehiclesListTab> {
   Future<void> _form({Vehicle? v}) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => _VehicleDialog(vehicle: v),
+      builder: (_) => VehicleFormDialog(vehicle: v),
     );
     if (ok == true) _refresh();
   }
@@ -197,14 +197,14 @@ class _VehiclesState extends State<VehiclesListTab> {
   );
 }
 
-class _VehicleDialog extends StatefulWidget {
+class VehicleFormDialog extends StatefulWidget {
   final Vehicle? vehicle;
-  const _VehicleDialog({this.vehicle});
+  const VehicleFormDialog({this.vehicle});
   @override
-  State<_VehicleDialog> createState() => _VehicleDialogState();
+  State<VehicleFormDialog> createState() => VehicleFormDialogState();
 }
 
-class _VehicleDialogState extends State<_VehicleDialog> {
+class VehicleFormDialogState extends State<VehicleFormDialog> {
   late TextEditingController n, p, col, d;
   String cat = 'รถยนต์';
   bool saving = false;
@@ -347,7 +347,7 @@ class _FuelState extends State<FuelRecordsListTab> {
     }
     final ok = await showQuickPage<bool>(
       context,
-      _FuelDialog(record: r, vehicles: vs),
+      FuelFormDialog(record: r, vehicles: vs),
     );
     if (ok == true) _refresh();
   }
@@ -453,15 +453,20 @@ class _FuelState extends State<FuelRecordsListTab> {
   );
 }
 
-class _FuelDialog extends StatefulWidget {
+class FuelFormDialog extends StatefulWidget {
   final FuelRecord? record;
   final List<Vehicle> vehicles;
-  const _FuelDialog({this.record, required this.vehicles});
+  final String? initialVehicleId;
+  const FuelFormDialog({
+    this.record,
+    required this.vehicles,
+    this.initialVehicleId,
+  });
   @override
-  State<_FuelDialog> createState() => _FuelDialogState();
+  State<FuelFormDialog> createState() => FuelFormDialogState();
 }
 
-class _FuelDialogState extends State<_FuelDialog> {
+class FuelFormDialogState extends State<FuelFormDialog> {
   static const _draftKey = 'fuel';
   late TextEditingController amount, details, odometer;
   late final DraftWriter _draft;
@@ -489,8 +494,9 @@ class _FuelDialogState extends State<_FuelDialog> {
       text: r?.odometer == null ? '' : _fuelNum.format(r!.odometer),
     );
     date = r?.date ?? DateTime.now();
-    vehicle = widget.vehicles.any((v) => v.id == r?.vehicleId)
-        ? r!.vehicleId
+    final preferredVehicle = r?.vehicleId ?? widget.initialVehicleId;
+    vehicle = widget.vehicles.any((v) => v.id == preferredVehicle)
+        ? preferredVehicle!
         : widget.vehicles.first.id;
     if (r != null && fuels.contains(r.fuelType)) fuel = r.fuelType;
     _draft = DraftWriter(_draftKey);

@@ -70,7 +70,8 @@ Future<bool?> showNewFieldInspectionDialog(
 }
 
 class FieldInspectionsScreen extends StatefulWidget {
-  const FieldInspectionsScreen({super.key});
+  const FieldInspectionsScreen({super.key, this.cycleId});
+  final String? cycleId;
   @override
   State<FieldInspectionsScreen> createState() => _FieldInspectionsScreenState();
 }
@@ -88,7 +89,7 @@ class _FieldInspectionsScreenState extends State<FieldInspectionsScreen> {
 
   void _load() {
     final api = context.read<ApiSession>().api;
-    _future = api.fieldInspections();
+    _future = api.fieldInspections(cycleId: widget.cycleId);
     Future.wait([api.plots(), api.cycles()]).then((value) {
       if (mounted)
         setState(() {
@@ -128,7 +129,11 @@ class _FieldInspectionsScreenState extends State<FieldInspectionsScreen> {
             subtitle: 'บันทึกผลตรวจแปลงเพื่อติดตามสุขภาพพืชและงานติดตามผล',
             actionLabel: 'เพิ่มการตรวจแปลง',
             onAction: () async {
-              if (await showNewFieldInspectionDialog(context) == true)
+              if (await showNewFieldInspectionDialog(
+                    context,
+                    initialCycleId: widget.cycleId,
+                  ) ==
+                  true)
                 setState(_load);
             },
           );
@@ -172,7 +177,11 @@ class _FieldInspectionsScreenState extends State<FieldInspectionsScreen> {
     ),
     floatingActionButton: FloatingActionButton(
       onPressed: () async {
-        if (await showNewFieldInspectionDialog(context) == true)
+        if (await showNewFieldInspectionDialog(
+              context,
+              initialCycleId: widget.cycleId,
+            ) ==
+            true)
           setState(_load);
       },
       tooltip: 'เพิ่มการตรวจแปลง',
@@ -185,11 +194,13 @@ class FieldInspectionFormDialog extends StatefulWidget {
   final List<Plot> plots;
   final List<ProductionCycle> cycles;
   final String? initialCycleId;
+  final FieldInspection? existing;
   const FieldInspectionFormDialog({
     super.key,
     required this.plots,
     required this.cycles,
     this.initialCycleId,
+    this.existing,
   });
   @override
   State<FieldInspectionFormDialog> createState() =>
@@ -220,22 +231,39 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
   @override
   void initState() {
     super.initState();
-    final preferred = widget.initialCycleId ?? widget.cycles.firstOrNull?.id;
+    final e = widget.existing;
+    final preferred =
+        e?.cycleId ?? widget.initialCycleId ?? widget.cycles.firstOrNull?.id;
     final match = preferred == null
         ? null
         : widget.cycles.where((c) => c.id == preferred).firstOrNull;
-    cycleId = match?.id;
-    plotId = match?.plotId ?? widget.plots.first.id;
+    cycleId = match?.id ?? e?.cycleId;
+    plotId = e?.plotId ?? match?.plotId ?? widget.plots.first.id;
     cycleId ??= widget.cycles
         .where((c) => c.plotId == plotId && c.status == 'active')
         .firstOrNull
         ?.id;
-    status = 'good';
-    date = DateTime.now();
+    status = (e != null && _inspectionStatuses.containsKey(e.overallStatus))
+        ? e.overallStatus
+        : 'good';
+    date = e?.inspectionDate ?? DateTime.now();
+    if (e != null) {
+      notes.text = e.notes ?? '';
+      recommendation.text = e.recommendation ?? '';
+      followUp = e.followUpRequired;
+      followUpDate = e.followUpDate;
+      for (final key in checks.keys) {
+        if (e.checklist.containsKey(key)) checks[key] = e.checklist[key];
+      }
+    }
     _draft = DraftWriter(_draftKey);
     notes.addListener(_touchDraft);
     recommendation.addListener(_touchDraft);
-    _restoreDraft();
+    if (e == null) {
+      _restoreDraft();
+    } else {
+      _draft.enabled = false;
+    }
   }
 
   Future<void> _restoreDraft() async {
@@ -402,7 +430,9 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final api = context.read<ApiSession>().api;
-      final inspection = await api.createFieldInspection(body);
+      final inspection = widget.existing != null
+          ? await api.updateFieldInspection(widget.existing!.id, body)
+          : await api.createFieldInspection(body);
       var uploadNote = '';
       if (files.isNotEmpty) {
         try {
@@ -427,14 +457,16 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
           ?.name;
       final cyc = widget.cycles.where((c) => c.id == cycleId).firstOrNull;
       final passed = cleanChecks.values.where((v) => v).length;
+      final isEdit = widget.existing != null;
       final action = await showQuickSavedSheet(
         context,
-        title: 'บันทึกการตรวจแปลงแล้ว',
+        title: isEdit ? 'อัปเดตการตรวจแปลงแล้ว' : 'บันทึกการตรวจแปลงแล้ว',
         subtitle:
             '${plotName ?? ''} • ${_inspectionStatuses[status] ?? status} • เช็กลิสต์ปกติ $passed/4$uploadNote\n${cyc == null ? 'ไม่ระบุรอบ' : '${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}',
+        canContinue: !isEdit,
       );
       if (!mounted) return;
-      if (action == QuickSavedAction.again) {
+      if (action == QuickSavedAction.again && !isEdit) {
         await _resetForm(removeDraft: false);
       } else {
         Navigator.pop(context, true);
@@ -519,14 +551,16 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
         if (!didPop) Navigator.pop(context, true);
       },
       child: QuickFormFrame(
-        title: 'ตรวจแปลง',
+        title: widget.existing == null ? 'ตรวจแปลง' : 'แก้ไขการตรวจแปลง',
         contextIcon: Icons.agriculture_outlined,
         contextLabel: 'รอบการผลิต',
         contextValue: cyc == null
             ? 'ไม่ระบุรอบ (ทั่วไป)'
             : '${cyc.plotName} • ${cyc.name}',
         onContextTap: _pickCycle,
-        submitLabel: 'บันทึกการตรวจ',
+        submitLabel: widget.existing == null
+            ? 'บันทึกการตรวจ'
+            : 'บันทึกการแก้ไข',
         footerCaption:
             'เช็กลิสต์ครบ 4 ข้อ · สถานะเฝ้าระวังถูกเลือกให้เมื่อพบปัญหา',
         saving: saving,

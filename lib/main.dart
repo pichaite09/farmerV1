@@ -8,6 +8,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'services/api_session.dart';
 import 'providers/category_provider.dart';
 import 'providers/active_cycle.dart';
+import 'providers/completeness_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
 import 'screens/admin_screen.dart';
@@ -48,6 +49,12 @@ void main() async {
               ActiveCycleController(context.read<ApiSession>()),
           update: (_, session, provider) =>
               provider ?? ActiveCycleController(session),
+        ),
+        ChangeNotifierProxyProvider<ApiSession, CompletenessController>(
+          create: (context) =>
+              CompletenessController(context.read<ApiSession>()),
+          update: (_, session, provider) =>
+              provider ?? CompletenessController(session),
         ),
       ],
       child: const FarmerApp(),
