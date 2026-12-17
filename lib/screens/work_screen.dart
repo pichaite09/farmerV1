@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/farmer_ui.dart';
 import 'plots_screen.dart';
 import 'cycles_screen.dart';
 import 'activities_screen.dart';
@@ -11,12 +12,8 @@ class WorkScreen extends StatelessWidget {
     length: 5,
     child: Column(
       children: [
-        const TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          labelPadding: EdgeInsets.symmetric(horizontal: 12),
-          labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          unselectedLabelStyle: TextStyle(fontSize: 12),
+        const FarmerTabBar(
+          scrollable: true,
           tabs: [
             Tab(text: 'รอบผลิต'),
             Tab(text: 'กิจกรรม'),

@@ -6,7 +6,9 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../models/api_models.dart';
+import '../utils/thai_date.dart';
 import '../services/api_session.dart';
+import '../widgets/farmer_ui.dart';
 
 const _inspectionStatuses = <String, String>{
   'good': 'ปกติ',
@@ -120,43 +122,42 @@ class _FieldInspectionsScreenState extends State<FieldInspectionsScreen> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting)
           return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError)
+          return FarmerEmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: 'โหลดข้อมูลไม่สำเร็จ',
+            subtitle: '${snapshot.error}',
+            actionLabel: 'ลองใหม่',
+            actionIcon: Icons.refresh,
+            onAction: _load,
+          );
         final items = snapshot.data ?? [];
         if (items.isEmpty)
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.fact_check_outlined,
-                  size: 64,
-                  color: Colors.grey,
-                ),
-                const Text('ยังไม่มีการตรวจแปลง'),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () async {
-                    if (await showNewFieldInspectionDialog(context) == true)
-                      setState(_load);
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('เพิ่มการตรวจแปลง'),
-                ),
-              ],
-            ),
+          return FarmerEmptyState(
+            icon: Icons.fact_check_outlined,
+            title: 'ยังไม่มีการตรวจแปลง',
+            subtitle: 'บันทึกผลตรวจแปลงเพื่อติดตามสุขภาพพืชและงานติดตามผล',
+            actionLabel: 'เพิ่มการตรวจแปลง',
+            onAction: () async {
+              if (await showNewFieldInspectionDialog(context) == true)
+                setState(_load);
+            },
           );
         return ListView.separated(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           itemCount: items.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
           itemBuilder: (_, i) {
             final x = items[i];
             return Card(
+              margin: EdgeInsets.zero,
               child: ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.fact_check)),
+                leading: const FarmerSquareIcon(
+                  icon: Icons.fact_check_outlined,
+                ),
                 title: Text('${_plot(x.plotId)} • ${_cycle(x.cycleId)}'),
                 subtitle: Text(
-                  '${_inspectionStatuses[x.overallStatus] ?? x.overallStatus} • ${DateFormat('dd/MM/yyyy').format(x.inspectionDate)}${x.followUpRequired || x.followUpTaskId != null ? '\n${_followUpSummary(x)}' : ''}',
+                  '${_inspectionStatuses[x.overallStatus] ?? x.overallStatus} • ${ThaiDate.format(x.inspectionDate)}${x.followUpRequired || x.followUpTaskId != null ? '\n${_followUpSummary(x)}' : ''}',
                 ),
                 isThreeLine: x.followUpRequired || x.followUpTaskId != null,
                 onTap: () => showDialog<void>(
@@ -311,7 +312,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                'วันที่ตรวจ: ${DateFormat('dd/MM/yyyy').format(date)}',
+                'วันที่ตรวจ: ${ThaiDate.format(date)}',
               ),
               trailing: const Icon(Icons.calendar_today),
               onTap: _pickDate,
@@ -362,7 +363,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
                 title: Text(
                   followUpDate == null
                       ? 'เลือกวันที่ติดตามผล'
-                      : 'ติดตามผล: ${DateFormat('dd/MM/yyyy').format(followUpDate!)}',
+                      : 'ติดตามผล: ${ThaiDate.format(followUpDate!)}',
                 ),
                 trailing: const Icon(Icons.event),
                 onTap: () => _pickDate(follow: true),
@@ -372,7 +373,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'กรุณาเลือกวันที่ติดตามผลก่อนบันทึก',
-                  style: TextStyle(color: Colors.red),
+                  style: TextStyle(color: kRed),
                 ),
               ),
             Row(
@@ -473,7 +474,7 @@ class FieldInspectionDetailsDialog extends StatelessWidget {
             Text(_followUpSummary(inspection)),
             if (inspection.followUpDate != null)
               Text(
-                'วันที่ติดตามผล: ${DateFormat('dd/MM/yyyy').format(inspection.followUpDate!)}',
+                'วันที่ติดตามผล: ${ThaiDate.format(inspection.followUpDate!)}',
               ),
           ],
           const SizedBox(height: 12),
@@ -593,7 +594,7 @@ class _AttachmentTile extends StatelessWidget {
         right: 0,
         top: 0,
         child: IconButton(
-          icon: const Icon(Icons.delete, color: Colors.red),
+          icon: const Icon(Icons.delete, color: kRed),
           onPressed: onDelete,
         ),
       ),

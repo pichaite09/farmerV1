@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'dart:typed_data';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../utils/thai_date.dart';
+import '../widgets/farmer_ui.dart';
 
 class NotificationBell extends StatefulWidget {
   final Color? iconColor;
@@ -43,7 +44,7 @@ class _NotificationBellState extends State<NotificationBell> {
                 constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: const BoxDecoration(
-                  color: Colors.red,
+                  color: Color(0xFFE5484D),
                   shape: BoxShape.circle,
                 ),
                 child: Text(
@@ -102,7 +103,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 SelectableText('รายละเอียด\n${updated.body}')
               else
                 SelectableText(
-                  'รายละเอียด\n${updated.body}\n\nงาน: ${updated.taskName ?? '-'}\nแปลง: ${updated.plotName ?? '-'}\nรอบการผลิต: ${updated.cycleName ?? '-'}\nกำหนดวันที่: ${updated.dueDate == null ? '-' : DateFormat('d MMMM y', 'th').format(updated.dueDate!)}',
+                  'รายละเอียด\n${updated.body}\n\nงาน: ${updated.taskName ?? '-'}\nแปลง: ${updated.plotName ?? '-'}\nรอบการผลิต: ${updated.cycleName ?? '-'}\nกำหนดวันที่: ${updated.dueDate == null ? '-' : ThaiDate.format(updated.dueDate!)}',
                 ),
               if (updated.announcementImageId != null) ...[
                 const SizedBox(height: 12),
@@ -176,10 +177,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dateFormat = DateFormat('d MMMM y', 'th');
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('แจ้งเตือน'),
+      appBar: FarmerAppBar(
+        title: 'แจ้งเตือน',
         actions: [
           IconButton(
             tooltip: 'โหลดใหม่',
@@ -194,11 +194,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
           if (snapshot.connectionState == ConnectionState.waiting)
             return const Center(child: CircularProgressIndicator());
           if (snapshot.hasError)
-            return Center(
-              child: FilledButton(
-                onPressed: _reload,
-                child: const Text('โหลดใหม่'),
-              ),
+            return FarmerEmptyState(
+              icon: Icons.cloud_off_outlined,
+              title: 'โหลดแจ้งเตือนไม่สำเร็จ',
+              actionLabel: 'ลองใหม่',
+              actionIcon: Icons.refresh,
+              onAction: _reload,
             );
           final items = snapshot.data ?? const <FarmerNotification>[];
           final unread = items
@@ -213,7 +214,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     Expanded(
                       child: Text(
                         'ยังไม่ได้อ่าน $unread รายการ',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: kInk,
+                        ),
                       ),
                     ),
                     if (items.any(
@@ -229,44 +234,44 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ),
               Expanded(
                 child: items.isEmpty
-                    ? const Center(child: Text('ยังไม่มีแจ้งเตือน'))
+                    ? const FarmerEmptyState(
+                        icon: Icons.notifications_none_rounded,
+                        title: 'ยังไม่มีการแจ้งเตือน',
+                        subtitle: 'แจ้งเตือนงานและประกาศจากผู้ดูแลจะแสดงที่นี่',
+                      )
                     : RefreshIndicator(
                         onRefresh: () async => _reload(),
                         child: ListView.separated(
                           padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                           itemCount: items.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
                           itemBuilder: (_, index) {
                             final item = items[index];
+                            final read =
+                                item.isRead || _locallyRead.contains(item.id);
                             return Card(
-                              color:
-                                  (item.isRead ||
-                                      _locallyRead.contains(item.id))
-                                  ? null
-                                  : const Color(0xFFE8F5E9),
+                              margin: EdgeInsets.zero,
+                              color: read ? null : kGreen50,
                               child: ListTile(
                                 onTap: () => _openDetails(item),
-                                leading: CircleAvatar(
-                                  backgroundColor: const Color(0xFF087548),
-                                  child: Icon(
-                                    item.isRead ||
-                                            _locallyRead.contains(item.id)
-                                        ? Icons.check
-                                        : Icons.notifications_active,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
+                                leading: FarmerSquareIcon(
+                                  icon: read
+                                      ? Icons.check_rounded
+                                      : Icons.notifications_active_outlined,
+                                  bg: read ? kGreenSoft : kGreen800,
+                                  fg: read ? kGreen800 : Colors.white,
                                 ),
                                 title: Text(
                                   item.title,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w700,
+                                    color: kInk,
                                   ),
                                 ),
                                 subtitle: Text(
                                   item.announcementType != null
                                       ? item.body
-                                      : '${item.body}\nแปลง: ${item.plotName ?? '-'} • รอบการผลิต: ${item.cycleName ?? '-'}\nกำหนดวันที่ ${item.dueDate == null ? '-' : dateFormat.format(item.dueDate!)}',
+                                      : '${item.body}\nแปลง: ${item.plotName ?? '-'} • รอบการผลิต: ${item.cycleName ?? '-'}\nกำหนดวันที่ ${item.dueDate == null ? '-' : ThaiDate.format(item.dueDate!)}',
                                 ),
                                 isThreeLine: true,
                                 trailing: const Icon(Icons.chevron_right),

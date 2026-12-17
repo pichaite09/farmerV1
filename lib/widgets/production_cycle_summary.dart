@@ -1,13 +1,17 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../utils/thai_date.dart';
 import 'attachment_thumbnail.dart';
+import 'farmer_ui.dart';
 
-String _summaryDate(DateTime date) => date.toIso8601String().split('T').first;
-String _summaryMoney(double value) => value.toStringAsFixed(2);
+String _summaryDate(DateTime date) => ThaiDate.format(date);
+final _summaryNum = NumberFormat('#,##0.##', 'en');
+String _summaryMoney(double value) => _summaryNum.format(value);
 String _summaryStatus(String value) => switch (value) {
   'active' => 'กำลังดำเนินการ',
   'completed' || 'closed' => 'เสร็จสิ้น',
@@ -50,7 +54,7 @@ class ProductionCycleSummaryView extends StatelessWidget {
           return RefreshIndicator(
             onRefresh: () async => onRetry(),
             child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 88),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
               itemCount: cycles.length,
               itemBuilder: (_, index) =>
                   _CycleSummaryCard(summary: cycles[index]),
@@ -72,20 +76,12 @@ class _SummaryMessage extends StatelessWidget {
     this.actionLabel = 'ลองใหม่',
   });
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48, color: Theme.of(context).colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(text, textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: action, child: Text(actionLabel)),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => FarmerEmptyState(
+    icon: icon,
+    title: text,
+    actionLabel: actionLabel,
+    actionIcon: actionLabel == 'ลองใหม่' ? Icons.refresh : null,
+    onAction: action,
   );
 }
 
@@ -98,10 +94,15 @@ class _CycleSummaryCard extends StatelessWidget {
     final pending = summary.pendingTaskCount < 0 ? 0 : summary.pendingTaskCount;
     return Card(
       clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: 10),
       child: ExpansionTile(
         title: Text(
           summary.cycleName,
-          style: const TextStyle(fontWeight: FontWeight.bold),
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: kInk,
+          ),
         ),
         subtitle: Text(
           '${summary.plotName}\n${_summaryStatus(summary.status)} • ${_summaryDate(summary.startDate)} – ${summary.endDate == null ? 'ปัจจุบัน' : _summaryDate(summary.endDate!)}',
@@ -124,17 +125,17 @@ class _CycleSummaryCard extends StatelessWidget {
               _Amount(
                 label: 'รายรับ',
                 value: summary.income,
-                color: Colors.green,
+                color: Color(0xFF0F7C51),
               ),
               _Amount(
                 label: 'รายจ่าย',
                 value: summary.expense,
-                color: Colors.red,
+                color: kRed,
               ),
               _Amount(
                 label: 'กำไร/ขาดทุน',
                 value: summary.profit,
-                color: summary.profit >= 0 ? Colors.green : Colors.red,
+                color: summary.profit >= 0 ? Color(0xFF0F7C51) : kRed,
               ),
             ],
           ),
@@ -144,7 +145,11 @@ class _CycleSummaryCard extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 'กิจกรรม',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                ),
               ),
             ),
             for (final activity in summary.activities)
@@ -179,7 +184,14 @@ class _CycleSummaryCard extends StatelessWidget {
             const Divider(height: 24),
             const Align(
               alignment: Alignment.centerLeft,
-              child: Text('งาน', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: Text(
+                'งาน',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                ),
+              ),
             ),
             for (final task in summary.tasks)
               ListTile(
@@ -216,7 +228,11 @@ class _CycleSummaryCard extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 'รายการเงิน',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                ),
               ),
             ),
             for (final transaction in summary.transactions)
@@ -254,7 +270,10 @@ class _CycleSummaryCard extends StatelessWidget {
               summary.transactions.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 16),
-              child: Text('รอบนี้ยังไม่มีรายละเอียดกิจกรรม งาน หรือรายการเงิน'),
+              child: Text(
+                'รอบนี้ยังไม่มีรายละเอียดกิจกรรม งาน หรือรายการเงิน',
+                style: TextStyle(fontSize: 12.5, color: kMuted),
+              ),
             ),
         ],
       ),
@@ -267,7 +286,12 @@ class _CountChip extends StatelessWidget {
   final int value;
   const _CountChip({required this.label, required this.value});
   @override
-  Widget build(BuildContext context) => Chip(label: Text('$label: $value'));
+  Widget build(BuildContext context) => FarmerPill(
+    text: '$label: $value',
+    bg: kGreen50,
+    fg: kGreen800,
+    fontSize: 11.5,
+  );
 }
 
 class _Amount extends StatelessWidget {
@@ -284,13 +308,16 @@ class _Amount extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: TextStyle(fontSize: 12, color: color)),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+        ),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
             _summaryMoney(value),
-            style: TextStyle(fontWeight: FontWeight.bold, color: color),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color),
           ),
         ),
       ],
@@ -352,7 +379,11 @@ class _SummaryItemDialogState extends State<_SummaryItemDialog> {
               const Divider(),
               const Text(
                 'รูปภาพประกอบ',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                ),
               ),
               const SizedBox(height: 8),
               FutureBuilder<List<Uint8List>>(

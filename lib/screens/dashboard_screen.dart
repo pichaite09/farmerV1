@@ -7,30 +7,11 @@ import '../models/api_models.dart';
 import '../services/api_session.dart';
 import '../services/offline_queue.dart';
 import '../utils/thai_date.dart';
+import '../widgets/farmer_ui.dart';
 import 'finance_screen.dart';
 import 'notification_screen.dart';
 import 'settings_screen.dart';
 import 'work_screen.dart';
-
-// ---- Design tokens (ยึดธีมเขียวเดิมของแอป: seed #168251, พื้น #F1F7F1) ----
-const _green800 = Color(0xFF176B45);
-const _green700 = Color(0xFF168251);
-const _green50 = Color(0xFFEAF5EE);
-const _green25 = Color(0xFFF3F9F5);
-const _line = Color(0xFFE3EEE7);
-const _lineSoft = Color(0xFFEEF4EF);
-const _ink = Color(0xFF182A21);
-const _muted = Color(0xFF61776B);
-const _subtle = Color(0xFF93A69B);
-const _red = Color(0xFFB23B3B);
-const _redSoft = Color(0xFFFDECEC);
-const _amber = Color(0xFF8A5A12);
-const _amberSoft = Color(0xFFFFF3DC);
-const _amberInk = Color(0xFFA16C14);
-const _blue = Color(0xFF2D6FB8);
-const _blueSoft = Color(0xFFEAF1FA);
-const _greenSoft = Color(0xFFE7F4EC);
-const _barGreen = Color(0xFF3AA171);
 
 final _thousands = NumberFormat('#,##0.##', 'en');
 
@@ -174,7 +155,7 @@ class _DashboardState extends State<DashboardScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('การเงิน')),
+          appBar: const FarmerAppBar(title: 'การเงิน'),
           body: const FinanceScreen(),
         ),
       ),
@@ -185,7 +166,7 @@ class _DashboardState extends State<DashboardScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('งาน')),
+          appBar: const FarmerAppBar(title: 'งาน'),
           body: const WorkScreen(),
         ),
       ),
@@ -210,7 +191,7 @@ class _DashboardState extends State<DashboardScreen> {
                   Text(
                     'โหลดภาพรวมไม่สำเร็จ\n${snapshot.error}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: _muted, fontSize: 13),
+                    style: const TextStyle(color: kMuted, fontSize: 13),
                   ),
                   const SizedBox(height: 10),
                   FilledButton(
@@ -403,7 +384,7 @@ class _DashboardState extends State<DashboardScreen> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: _ink,
+                    color: kInk,
                     height: 1.3,
                     letterSpacing: -0.1,
                   ),
@@ -411,15 +392,15 @@ class _DashboardState extends State<DashboardScreen> {
                 SizedBox(height: 1),
                 Text(
                   'งานค้างและการแจ้งเตือนของคุณ',
-                  style: TextStyle(fontSize: 11.5, color: _muted, height: 1.4),
+                  style: TextStyle(fontSize: 11.5, color: kMuted, height: 1.4),
                 ),
               ],
             ),
           ),
           _pill(
             tasks.isEmpty ? 'ครบแล้ว' : '${tasks.length} งานค้าง',
-            bg: _green50,
-            fg: _green800,
+            bg: kGreen50,
+            fg: kGreen800,
           ),
         ],
       ),
@@ -433,8 +414,8 @@ class _DashboardState extends State<DashboardScreen> {
             children: [
               _SquareIcon(
                 icon: Icons.check_rounded,
-                bg: _greenSoft,
-                fg: _green800,
+                bg: kGreenSoft,
+                fg: kGreen800,
                 size: 32,
               ),
               SizedBox(width: 10),
@@ -447,13 +428,13 @@ class _DashboardState extends State<DashboardScreen> {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: _ink,
+                        color: kInk,
                       ),
                     ),
                     SizedBox(height: 1),
                     Text(
                       'งานในตารางถูกบันทึกผลครบทุกอย่าง',
-                      style: TextStyle(fontSize: 11, color: _muted),
+                      style: TextStyle(fontSize: 11, color: kMuted),
                     ),
                   ],
                 ),
@@ -473,31 +454,31 @@ class _DashboardState extends State<DashboardScreen> {
               _countChip(
                 'เลยกำหนด',
                 counts['overdue']!,
-                bg: _redSoft,
-                fg: _red,
+                bg: kRedSoft,
+                fg: kRed,
                 dot: const Color(0xFFD9534F),
               ),
               _countChip(
                 'วันนี้',
                 counts['today']!,
-                bg: _amberSoft,
-                fg: _amber,
+                bg: kAmberSoft,
+                fg: kAmber,
                 dot: const Color(0xFFD99A26),
               ),
               _countChip(
                 'พรุ่งนี้',
                 counts['tomorrow']!,
-                bg: _greenSoft,
-                fg: _green800,
+                bg: kGreenSoft,
+                fg: kGreen800,
                 dot: const Color(0xFF2E9C6B),
               ),
               if (counts['later']! > 0)
                 _countChip(
                   'ล่วงหน้า',
                   counts['later']!,
-                  bg: _green50,
-                  fg: _green800,
-                  dot: _subtle,
+                  bg: kGreen50,
+                  fg: kGreen800,
+                  dot: kSubtle,
                 ),
             ],
           ),
@@ -505,7 +486,7 @@ class _DashboardState extends State<DashboardScreen> {
       );
       for (var i = 0; i < tasks.length; i++) {
         if (i > 0) {
-          children.add(const Divider(height: 1, color: _lineSoft));
+          children.add(const Divider(height: 1, color: kLineSoft));
         }
         children.add(_taskRow(tasks[i], today));
       }
@@ -526,7 +507,7 @@ class _DashboardState extends State<DashboardScreen> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: _subtle,
+              color: kSubtle,
               letterSpacing: 0.3,
             ),
           ),
@@ -573,7 +554,7 @@ class _DashboardState extends State<DashboardScreen> {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: _line),
+        side: const BorderSide(color: kLine),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 13, 14, 4),
@@ -596,28 +577,28 @@ class _DashboardState extends State<DashboardScreen> {
     switch (b) {
       case 'overdue':
         icon = Icons.warning_amber_rounded;
-        bg = _redSoft;
+        bg = kRedSoft;
         fg = const Color(0xFFC04646);
-        pillBg = _redSoft;
-        pillFg = _red;
+        pillBg = kRedSoft;
+        pillFg = kRed;
       case 'today':
         icon = Icons.schedule_rounded;
-        bg = _amberSoft;
-        fg = _amberInk;
-        pillBg = _amberSoft;
-        pillFg = _amber;
+        bg = kAmberSoft;
+        fg = kAmberInk;
+        pillBg = kAmberSoft;
+        pillFg = kAmber;
       case 'tomorrow':
         icon = Icons.event_available_rounded;
-        bg = _greenSoft;
-        fg = _green800;
-        pillBg = _greenSoft;
-        pillFg = _green800;
+        bg = kGreenSoft;
+        fg = kGreen800;
+        pillBg = kGreenSoft;
+        pillFg = kGreen800;
       default:
         icon = Icons.event_note_rounded;
-        bg = _greenSoft;
-        fg = _green800;
-        pillBg = _greenSoft;
-        pillFg = _green800;
+        bg = kGreenSoft;
+        fg = kGreen800;
+        pillBg = kGreenSoft;
+        pillFg = kGreen800;
     }
     final String pill;
     if (b == 'overdue' && due != null) {
@@ -652,7 +633,7 @@ class _DashboardState extends State<DashboardScreen> {
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: _ink,
+                      color: kInk,
                       height: 1.35,
                     ),
                   ),
@@ -665,7 +646,7 @@ class _DashboardState extends State<DashboardScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 11,
-                          color: _muted,
+                          color: kMuted,
                           height: 1.45,
                         ),
                       ),
@@ -717,8 +698,8 @@ class _DashboardState extends State<DashboardScreen> {
               icon: isAnnounce
                   ? Icons.campaign_outlined
                   : Icons.notifications_active_outlined,
-              bg: _blueSoft,
-              fg: _blue,
+              bg: kBlueSoft,
+              fg: kBlue,
               size: 30,
             ),
             const SizedBox(width: 10),
@@ -733,7 +714,7 @@ class _DashboardState extends State<DashboardScreen> {
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: _ink,
+                      color: kInk,
                       height: 1.4,
                     ),
                   ),
@@ -745,7 +726,7 @@ class _DashboardState extends State<DashboardScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 11,
-                        color: _muted,
+                        color: kMuted,
                         height: 1.45,
                       ),
                     ),
@@ -766,7 +747,7 @@ class _DashboardState extends State<DashboardScreen> {
             TextButton(
               onPressed: _openNotifications,
               style: TextButton.styleFrom(
-                foregroundColor: _green700,
+                foregroundColor: kGreen700,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -793,8 +774,8 @@ class _DashboardState extends State<DashboardScreen> {
         children: [
           const _SquareIcon(
             icon: Icons.cloud_sync_outlined,
-            bg: _amberSoft,
-            fg: _amberInk,
+            bg: kAmberSoft,
+            fg: kAmberInk,
             size: 30,
           ),
           const SizedBox(width: 10),
@@ -809,7 +790,7 @@ class _DashboardState extends State<DashboardScreen> {
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: _ink,
+                    color: kInk,
                     height: 1.4,
                   ),
                 ),
@@ -823,7 +804,7 @@ class _DashboardState extends State<DashboardScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 11,
-                      color: _muted,
+                      color: kMuted,
                       height: 1.45,
                     ),
                   ),
@@ -837,7 +818,7 @@ class _DashboardState extends State<DashboardScreen> {
               if (mounted) _reloadData();
             },
             style: TextButton.styleFrom(
-              foregroundColor: _green700,
+              foregroundColor: kGreen700,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -901,7 +882,7 @@ class _DashboardState extends State<DashboardScreen> {
                 value: _fmtNum(d['profit']),
                 unit: 'บาท',
                 note: 'รายรับ − รายจ่าย · เดือนนี้',
-                valueColor: profit >= 0 ? const Color(0xFF0F7C51) : _red,
+                valueColor: profit >= 0 ? const Color(0xFF0F7C51) : kRed,
               ),
             ),
           ],
@@ -916,12 +897,12 @@ class _DashboardState extends State<DashboardScreen> {
     required String value,
     required String unit,
     required String note,
-    Color valueColor = _ink,
+    Color valueColor = kInk,
   }) => Container(
     padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
     decoration: BoxDecoration(
       color: Colors.white,
-      border: Border.all(color: _line),
+      border: Border.all(color: kLine),
       borderRadius: BorderRadius.circular(18),
     ),
     child: Column(
@@ -929,7 +910,7 @@ class _DashboardState extends State<DashboardScreen> {
       children: [
         Row(
           children: [
-            Icon(icon, size: 14, color: _green700),
+            Icon(icon, size: 14, color: kGreen700),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -939,7 +920,7 @@ class _DashboardState extends State<DashboardScreen> {
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: _muted,
+                  color: kMuted,
                 ),
               ),
             ),
@@ -967,7 +948,7 @@ class _DashboardState extends State<DashboardScreen> {
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: _muted,
+                    color: kMuted,
                   ),
                 ),
               ],
@@ -982,7 +963,7 @@ class _DashboardState extends State<DashboardScreen> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: 10.5,
-            color: _subtle,
+            color: kSubtle,
             height: 1.35,
           ),
         ),
@@ -1016,7 +997,7 @@ class _DashboardState extends State<DashboardScreen> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
-                        color: _ink,
+                        color: kInk,
                         height: 1.3,
                         letterSpacing: -0.1,
                       ),
@@ -1024,12 +1005,12 @@ class _DashboardState extends State<DashboardScreen> {
                     SizedBox(height: 1),
                     Text(
                       'สรุปรายรับและรายจ่ายของฟาร์ม',
-                      style: TextStyle(fontSize: 11.5, color: _muted, height: 1.4),
+                      style: TextStyle(fontSize: 11.5, color: kMuted, height: 1.4),
                     ),
                   ],
                 ),
               ),
-              _pill(period, bg: _green25, fg: _muted),
+              _pill(period, bg: kGreen25, fg: kMuted),
             ],
           ),
           const SizedBox(height: 12),
@@ -1063,7 +1044,7 @@ class _DashboardState extends State<DashboardScreen> {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
-                        color: _ink,
+                        color: kInk,
                       ),
                     ),
                   ),
@@ -1072,7 +1053,7 @@ class _DashboardState extends State<DashboardScreen> {
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,
-                      color: _subtle,
+                      color: kSubtle,
                     ),
                   ),
                 ],
@@ -1112,7 +1093,7 @@ class _DashboardState extends State<DashboardScreen> {
     required String sub,
   }) {
     final labelColor = income ? const Color(0xFF156640) : const Color(0xFFA83E3E);
-    final amountColor = income ? const Color(0xFF0F7C51) : _red;
+    final amountColor = income ? const Color(0xFF0F7C51) : kRed;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
       decoration: BoxDecoration(
@@ -1163,7 +1144,7 @@ class _DashboardState extends State<DashboardScreen> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: _muted,
+                      color: kMuted,
                     ),
                   ),
                 ],
@@ -1179,7 +1160,7 @@ class _DashboardState extends State<DashboardScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 10.5,
-                color: _muted,
+                color: kMuted,
                 height: 1.4,
               ),
             ),
@@ -1222,7 +1203,7 @@ class _DashboardState extends State<DashboardScreen> {
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: _muted,
+                  color: kMuted,
                 ),
               ),
             ],
@@ -1233,8 +1214,8 @@ class _DashboardState extends State<DashboardScreen> {
             child: LinearProgressIndicator(
               value: barValue,
               minHeight: 6,
-              backgroundColor: _lineSoft,
-              valueColor: const AlwaysStoppedAnimation<Color>(_barGreen),
+              backgroundColor: kLineSoft,
+              valueColor: const AlwaysStoppedAnimation<Color>(kBarGreen),
             ),
           ),
         ],
@@ -1262,7 +1243,7 @@ class _DashboardState extends State<DashboardScreen> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: _ink,
+                    color: kInk,
                     height: 1.3,
                     letterSpacing: -0.1,
                   ),
@@ -1270,7 +1251,7 @@ class _DashboardState extends State<DashboardScreen> {
                 SizedBox(height: 1),
                 Text(
                   'งาน กิจกรรม ตรวจแปลง การเงิน และเชื้อเพลิง',
-                  style: TextStyle(fontSize: 11.5, color: _muted, height: 1.4),
+                  style: TextStyle(fontSize: 11.5, color: kMuted, height: 1.4),
                 ),
               ],
             ),
@@ -1297,7 +1278,7 @@ class _DashboardState extends State<DashboardScreen> {
           child: Center(
             child: Text(
               'ไม่มีความเคลื่อนไหวในหมวดนี้',
-              style: TextStyle(fontSize: 12.5, color: _muted),
+              style: TextStyle(fontSize: 12.5, color: kMuted),
             ),
           ),
         )
@@ -1360,8 +1341,8 @@ class _DashboardState extends State<DashboardScreen> {
           sideKind: overdue ? _SideKind.warn : _SideKind.normal,
           sortDate: due ?? created ?? now,
           icon: Icons.checklist_rounded,
-          iconBg: _amberSoft,
-          iconFg: _amberInk,
+          iconBg: kAmberSoft,
+          iconFg: kAmberInk,
         ),
       );
     }
@@ -1387,8 +1368,8 @@ class _DashboardState extends State<DashboardScreen> {
           sideKind: _SideKind.normal,
           sortDate: date ?? created ?? now,
           icon: Icons.eco_outlined,
-          iconBg: _greenSoft,
-          iconFg: _green800,
+          iconBg: kGreenSoft,
+          iconFg: kGreen800,
         ),
       );
     }
@@ -1417,8 +1398,8 @@ class _DashboardState extends State<DashboardScreen> {
           sideKind: _SideKind.normal,
           sortDate: date ?? created ?? now,
           icon: Icons.visibility_outlined,
-          iconBg: _blueSoft,
-          iconFg: _blue,
+          iconBg: kBlueSoft,
+          iconFg: kBlue,
         ),
       );
     }
@@ -1484,9 +1465,9 @@ class _DashboardState extends State<DashboardScreen> {
   Widget _feedRow(_FeedEntry e) {
     final sideColor = switch (e.sideKind) {
       _SideKind.income => const Color(0xFF0F7C51),
-      _SideKind.expense => _red,
+      _SideKind.expense => kRed,
       _SideKind.warn => const Color(0xFFB5811F),
-      _SideKind.normal => _subtle,
+      _SideKind.normal => kSubtle,
     };
     final sideWeight = e.sideKind == _SideKind.normal
         ? FontWeight.w600
@@ -1518,7 +1499,7 @@ class _DashboardState extends State<DashboardScreen> {
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: _ink,
+                    color: kInk,
                     height: 1.4,
                   ),
                 ),
@@ -1530,7 +1511,7 @@ class _DashboardState extends State<DashboardScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 11.5,
-                      color: _muted,
+                      color: kMuted,
                       height: 1.45,
                     ),
                   ),
@@ -1563,8 +1544,8 @@ class _DashboardState extends State<DashboardScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? _green800 : Colors.white,
-          border: Border.all(color: selected ? _green800 : _line),
+          color: selected ? kGreen800 : Colors.white,
+          border: Border.all(color: selected ? kGreen800 : kLine),
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
@@ -1582,7 +1563,7 @@ class _DashboardState extends State<DashboardScreen> {
 
   // ------------------------------------------------------------ shared
   ButtonStyle get _linkStyle => TextButton.styleFrom(
-    foregroundColor: _green700,
+    foregroundColor: kGreen700,
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     minimumSize: Size.zero,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1596,7 +1577,7 @@ class _DashboardState extends State<DashboardScreen> {
     surfaceTintColor: Colors.transparent,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
-      side: const BorderSide(color: _line),
+      side: const BorderSide(color: kLine),
     ),
     child: Padding(padding: const EdgeInsets.all(14), child: child),
   );
@@ -1605,10 +1586,10 @@ class _DashboardState extends State<DashboardScreen> {
     width: 34,
     height: 34,
     decoration: BoxDecoration(
-      color: _green50,
+      color: kGreen50,
       borderRadius: BorderRadius.circular(11),
     ),
-    child: Icon(icon, size: 19, color: _green800),
+    child: Icon(icon, size: 19, color: kGreen800),
   );
 
   Widget _pill(String text, {required Color bg, required Color fg}) =>

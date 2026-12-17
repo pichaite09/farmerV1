@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../widgets/farmer_ui.dart';
 import '../services/offline_queue.dart';
 import '../utils/thai_date.dart';
 
@@ -241,7 +242,14 @@ class _ScheduleState extends State<ScheduleScreen> {
         future: f,
         builder: (c, s) {
           if (s.hasError)
-            return Center(child: Text('โหลดไม่สำเร็จ: ${s.error}'));
+            return FarmerEmptyState(
+              icon: Icons.cloud_off_outlined,
+              title: 'โหลดไม่สำเร็จ',
+              subtitle: '${s.error}',
+              actionLabel: 'ลองใหม่',
+              actionIcon: Icons.refresh,
+              onAction: _refresh,
+            );
           if (!s.hasData)
             return const Center(child: CircularProgressIndicator());
           final xs = s.data!;
@@ -252,13 +260,20 @@ class _ScheduleState extends State<ScheduleScreen> {
               child: const Icon(Icons.add),
             ),
             body: xs.isEmpty
-                ? const Center(child: Text('ยังไม่มีงาน'))
+                ? FarmerEmptyState(
+                    icon: Icons.checklist_outlined,
+                    title: 'ยังไม่มีงาน',
+                    subtitle: 'กดปุ่ม + เพื่อเพิ่มงานในตาราง',
+                    actionLabel: 'เพิ่มงาน',
+                    onAction: () => _form(cs.data!),
+                  )
                 : ListView.builder(
-                    padding: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                     itemCount: xs.length,
                     itemBuilder: (_, i) {
                       final x = xs[i];
                       return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
                           leading: Icon(
                             x.status == 'completed'

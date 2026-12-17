@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api_session.dart';
 import '../services/farmer_api.dart';
+import '../widgets/farmer_ui.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -51,13 +52,7 @@ class _AuthScreenState extends State<AuthScreen> {
     final green = Theme.of(context).colorScheme.primary;
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFFE2F3E5), Color(0xFFF7FBF7)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
+        decoration: const BoxDecoration(gradient: kHeroGradient),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -73,7 +68,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         width: 76,
                         height: 76,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFD5F0D9),
+                          color: kGreenSoft,
                           borderRadius: BorderRadius.circular(26),
                         ),
                         child: Icon(Icons.eco, size: 46, color: green),
@@ -84,14 +79,14 @@ class _AuthScreenState extends State<AuthScreen> {
                         style: TextStyle(
                           letterSpacing: 2,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF176B45),
+                          color: kGreen800,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'จัดการฟาร์มของคุณให้ง่ายขึ้น',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: const Color(0xFF708078),
+                          color: kMuted,
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -102,7 +97,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           style: Theme.of(context).textTheme.headlineSmall
                               ?.copyWith(
                                 fontWeight: FontWeight.w800,
-                                color: const Color(0xFF18352A),
+                                color: kInk,
                               ),
                         ),
                       ),
@@ -138,7 +133,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           padding: const EdgeInsets.only(top: 12),
                           child: Text(
                             error,
-                            style: const TextStyle(color: Colors.red),
+                            style: const TextStyle(color: kRed),
                           ),
                         ),
                       const SizedBox(height: 18),

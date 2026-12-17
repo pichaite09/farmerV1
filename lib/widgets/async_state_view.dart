@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'farmer_ui.dart';
 
 /// Consistent loading, error, retry, and empty states for API-backed views.
 class AsyncStateView<T> extends StatelessWidget {
@@ -88,12 +89,34 @@ class _MessageState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 48, semanticLabel: label),
+              FarmerSquareIcon(
+                icon: icon,
+                size: 52,
+                iconSize: 26,
+                bg: kGreenSoft,
+                fg: kGreen800,
+              ),
               const SizedBox(height: 12),
-              Text(label, textAlign: TextAlign.center),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: kInk,
+                ),
+              ),
               if (detail != null) ...[
                 const SizedBox(height: 4),
-                Text(detail!, textAlign: TextAlign.center),
+                Text(
+                  detail!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: kMuted,
+                    height: 1.5,
+                  ),
+                ),
               ],
               if (action != null) ...[const SizedBox(height: 12), action!],
             ],

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'farmer_ui.dart';
+
 Future<void> showConfirmDialog(
   BuildContext context,
   String title,
@@ -21,7 +23,7 @@ Future<void> showConfirmDialog(
             },
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            style: ElevatedButton.styleFrom(backgroundColor: kRed),
             child: const Text('ยืนยัน', style: TextStyle(color: Colors.white)),
             onPressed: () {
               onConfirm();

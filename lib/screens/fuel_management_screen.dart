@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../utils/thai_date.dart';
 import '../models/api_models.dart';
+import '../widgets/farmer_ui.dart';
 import '../services/api_session.dart';
 import '../providers/category_provider.dart';
 
 String _fd(DateTime d) => d.toIso8601String().split('T').first;
-String _fm(dynamic v) =>
-    (double.tryParse(v.toString()) ?? 0).toStringAsFixed(2);
+final _fuelNum = NumberFormat('#,##0.##', 'en');
+String _fm(dynamic v) {
+  final n = v is num ? v : num.tryParse('${v ?? ''}');
+  return n == null ? '${v ?? 0}' : _fuelNum.format(n);
+}
 Future<bool> _fc(BuildContext c, String m) => showDialog<bool>(
   context: c,
   builder: (x) => AlertDialog(
@@ -48,11 +53,41 @@ class FuelManagementScreen extends StatelessWidget {
     length: 3,
     child: Column(
       children: [
-        const TabBar(
+        const FarmerTabBar(
           tabs: [
-            Tab(icon: Icon(Icons.local_gas_station), text: 'รายการ'),
-            Tab(icon: Icon(Icons.directions_car), text: 'ยานพาหนะ'),
-            Tab(icon: Icon(Icons.insights), text: 'สรุป'),
+            Tab(
+              height: 36,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.local_gas_station, size: 16),
+                  SizedBox(width: 6),
+                  Text('รายการ'),
+                ],
+              ),
+            ),
+            Tab(
+              height: 36,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.directions_car, size: 16),
+                  SizedBox(width: 6),
+                  Text('ยานพาหนะ'),
+                ],
+              ),
+            ),
+            Tab(
+              height: 36,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.insights, size: 16),
+                  SizedBox(width: 6),
+                  Text('สรุป'),
+                ],
+              ),
+            ),
           ],
         ),
         Expanded(
@@ -106,14 +141,22 @@ class _VehiclesState extends State<VehiclesListTab> {
           child: const Icon(Icons.add),
         ),
         body: xs.isEmpty
-            ? const Center(child: Text('ยังไม่มียานพาหนะ'))
+            ? FarmerEmptyState(
+                icon: Icons.directions_car_outlined,
+                title: 'ยังไม่มียานพาหนะ',
+                subtitle: 'กดปุ่ม + เพื่อเพิ่มยานพาหนะคันแรก',
+                actionLabel: 'เพิ่มยานพาหนะ',
+                onAction: () => _form(),
+              )
             : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                 itemCount: xs.length,
                 itemBuilder: (_, i) {
                   final v = xs[i];
                   return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
-                      leading: const Icon(Icons.agriculture),
+                      leading: const FarmerSquareIcon(icon: Icons.agriculture),
                       title: Text(v.name),
                       subtitle: Text(
                         '${v.category}${v.licensePlate == null ? '' : ' • ${v.licensePlate}'}',
@@ -324,24 +367,43 @@ class _FuelState extends State<FuelRecordsListTab> {
               child: const Icon(Icons.add),
             ),
             body: xs.isEmpty
-                ? const Center(child: Text('ยังไม่มีการบันทึกการเติมน้ำมัน'))
+                ? FarmerEmptyState(
+                    icon: Icons.local_gas_station_outlined,
+                    title: 'ยังไม่มีการบันทึกการเติมน้ำมัน',
+                    subtitle: 'กดปุ่ม + เพื่อบันทึกการเติมน้ำมันครั้งแรก',
+                    actionLabel: 'เติมน้ำมัน',
+                    onAction: () => _form(vs.data!),
+                  )
                 : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                     itemCount: xs.length,
                     itemBuilder: (_, i) {
                       final r = xs[i];
                       return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
-                          leading: const Icon(Icons.local_gas_station),
+                          leading: const FarmerSquareIcon(
+                            icon: Icons.local_gas_station_outlined,
+                            bg: kAmberSoft,
+                            fg: kAmberInk,
+                          ),
                           title: Text(
                             map[r.vehicleId]?.name ?? 'ไม่พบยานพาหนะ',
                           ),
                           subtitle: Text(
-                            '${r.fuelType} • ${_fd(r.date)}${r.details == null ? '' : ' • ${r.details}'}',
+                            '${r.fuelType} • ${ThaiDate.format(r.date)}${r.details == null ? '' : ' • ${r.details}'}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('${_fm(r.amount)} บาท'),
+                              Text(
+                                '${_fm(r.amount)} บาท',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: kInk,
+                                ),
+                              ),
                               PopupMenuButton<String>(
                                 onSelected: (x) async {
                                   if (x == 'edit') _form(vs.data!, r: r);
@@ -488,7 +550,7 @@ class _FuelDialogState extends State<_FuelDialog> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text('วันที่: ${_fd(date)}'),
+            title: Text('วันที่: ${ThaiDate.format(date)}'),
             trailing: const Icon(Icons.calendar_today),
             onTap: () async {
               final x = await showDatePicker(
@@ -684,11 +746,13 @@ class _FuelSummaryState extends State<FuelSummaryTab> {
                 return ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
-                    Card(
+                    FarmerCard(
+                      padding: EdgeInsets.zero,
                       child: ListTile(
-                        leading: const Icon(
-                          Icons.local_gas_station,
-                          color: Colors.orange,
+                        leading: const FarmerSquareIcon(
+                          icon: Icons.local_gas_station_outlined,
+                          bg: kAmberSoft,
+                          fg: kAmberInk,
                         ),
                         title: Text(
                           'สรุป${period == 'day'
@@ -700,34 +764,55 @@ class _FuelSummaryState extends State<FuelSummaryTab> {
                         subtitle: const Text('ยอดค่าเชื้อเพลิงรวม'),
                         trailing: Text(
                           '${_fm(data['totalAmount'])} บาท',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: kInk,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'แยกตามยานพาหนะ',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4, bottom: 2),
+                      child: Text(
+                        'แยกตามยานพาหนะ',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: kInk,
+                        ),
                       ),
                     ),
                     if (byVehicle.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(20),
                         child: Center(
-                          child: Text('ยังไม่มีข้อมูลในช่วงเวลานี้'),
+                          child: Text(
+                            'ยังไม่มีข้อมูลในช่วงเวลานี้',
+                            style: TextStyle(fontSize: 12.5, color: kMuted),
+                          ),
                         ),
                       )
                     else
                       ...byVehicle.map(
                         (x) => Card(
+                          margin: const EdgeInsets.only(bottom: 8),
                           child: ListTile(
-                            leading: const Icon(Icons.directions_car),
+                            leading: const FarmerSquareIcon(
+                              icon: Icons.directions_car_outlined,
+                            ),
                             title: Text(
                               names[x['vehicleId']] ?? 'ไม่พบยานพาหนะ',
                             ),
-                            trailing: Text('${_fm(x['amount'])} บาท'),
+                            trailing: Text(
+                              '${_fm(x['amount'])} บาท',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: kMuted,
+                              ),
+                            ),
                           ),
                         ),
                       ),

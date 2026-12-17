@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../widgets/farmer_ui.dart';
 import '../services/push_service.dart';
 
 class ThaiBuddhistCalendarDelegate extends GregorianCalendarDelegate {
@@ -263,7 +264,11 @@ class _SettingsState extends State<SettingsScreen> {
         children: [
           const Text(
             'ข้อมูลส่วนตัว',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w800,
+              color: kInk,
+            ),
           ),
           const SizedBox(height: 10),
           Text('อีเมล: ${context.read<ApiSession>().user?.email ?? '-'}'),
@@ -421,7 +426,12 @@ class _SettingsState extends State<SettingsScreen> {
   Widget build(BuildContext c) => FutureBuilder<Categories>(
     future: f,
     builder: (c, s) {
-      if (s.hasError) return Center(child: Text('โหลดไม่สำเร็จ: ${s.error}'));
+      if (s.hasError)
+        return FarmerEmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'โหลดไม่สำเร็จ',
+          subtitle: '${s.error}',
+        );
       if (!s.hasData) return const Center(child: CircularProgressIndicator());
       final x = s.data!;
       final gs = <MapEntry<String, List<String>>>[
@@ -433,13 +443,17 @@ class _SettingsState extends State<SettingsScreen> {
         MapEntry('vehicleCategories', x.vehicleCategories),
       ];
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
           _profileCard(),
           const SizedBox(height: 12),
           const Text(
             'ตั้งค่าหมวดหมู่',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w800,
+              color: kInk,
+            ),
           ),
           ...gs.map((e) {
             final title = {
@@ -462,7 +476,7 @@ class _SettingsState extends State<SettingsScreen> {
                       trailing: IconButton(
                         icon: const Icon(
                           Icons.delete_outline,
-                          color: Colors.red,
+                          color: kRed,
                         ),
                         onPressed: () =>
                             _put(e.key, e.value.where((z) => z != v).toList()),

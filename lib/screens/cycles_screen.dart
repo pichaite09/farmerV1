@@ -6,6 +6,7 @@ import '../services/api_session.dart';
 import '../providers/category_provider.dart';
 import 'activities_screen.dart';
 import 'schedule_screen.dart';
+import '../widgets/farmer_ui.dart';
 import '../widgets/production_cycle_summary.dart';
 
 String _taskStatusLabel(String status) => switch (status) {
@@ -74,22 +75,23 @@ class _CyclesScreenState extends State<CyclesScreen> {
     builder: (c, s) {
       if (s.connectionState == ConnectionState.waiting)
         return const Center(child: CircularProgressIndicator());
-      if (s.hasError) return Center(child: Text('${s.error}'));
+      if (s.hasError)
+        return FarmerEmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'โหลดไม่สำเร็จ',
+          subtitle: '${s.error}',
+          actionLabel: 'ลองใหม่',
+          actionIcon: Icons.refresh,
+          onAction: _reload,
+        );
       final xs = s.data ?? [];
       if (xs.isEmpty)
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.sync_alt, size: 72, color: Colors.grey),
-              const Text('ยังไม่มีรอบการผลิต'),
-              FilledButton.icon(
-                onPressed: () => _form(),
-                icon: const Icon(Icons.add),
-                label: const Text('เพิ่มรอบการผลิต'),
-              ),
-            ],
-          ),
+        return FarmerEmptyState(
+          icon: Icons.sync_alt_rounded,
+          title: 'ยังไม่มีรอบการผลิต',
+          subtitle: 'สร้างรอบการผลิตเพื่อเชื่อมงาน กิจกรรม และการเงินเข้าด้วยกัน',
+          actionLabel: 'เพิ่มรอบการผลิต',
+          onAction: () => _form(),
         );
       return Scaffold(
         body: ProductionCycleSummaryView(
@@ -207,8 +209,8 @@ class _CycleActivitiesDialogState extends State<CycleActivitiesDialog> {
               leading: Icon(
                 Icons.fact_check,
                 color: inspection.overallStatus == 'critical'
-                    ? Colors.red
-                    : Colors.orange,
+                    ? kRed
+                    : kAmberInk,
               ),
               title: const Text('ตรวจแปลง'),
               subtitle: Text(
@@ -219,7 +221,7 @@ class _CycleActivitiesDialogState extends State<CycleActivitiesDialog> {
           if (activity != null) {
             return ListTile(
               dense: true,
-              leading: const Icon(Icons.task_alt, color: Colors.green),
+              leading: const Icon(Icons.task_alt, color: kGreen700),
               title: Text('กิจกรรม: ${activity.type}'),
               subtitle: Text(
                 '${ThaiDate.format(activity.date)}${activity.description == null || activity.description!.isEmpty ? '' : ' • ${activity.description}'}',

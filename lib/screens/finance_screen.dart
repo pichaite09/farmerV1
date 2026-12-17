@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
+import '../utils/thai_date.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../widgets/farmer_ui.dart';
 
 String _day(DateTime d) => d.toIso8601String().split('T').first;
-String _money(dynamic v) =>
-    (double.tryParse(v.toString()) ?? 0).toStringAsFixed(2);
+final _thousands = NumberFormat('#,##0.##', 'en');
+String _money(dynamic v) {
+  final n = v is num ? v : num.tryParse('${v ?? ''}');
+  return n == null ? '${v ?? 0}' : _thousands.format(n);
+}
 Future<bool> _confirm(BuildContext c, String m) => showDialog<bool>(
   context: c,
   builder: (x) => AlertDialog(
@@ -46,10 +52,30 @@ class FinanceScreen extends StatelessWidget {
     length: 2,
     child: Column(
       children: [
-        const TabBar(
+        const FarmerTabBar(
           tabs: [
-            Tab(icon: Icon(Icons.list_alt), text: 'รายการ'),
-            Tab(icon: Icon(Icons.insights), text: 'สรุปผล'),
+            Tab(
+              height: 36,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.list_alt, size: 16),
+                  SizedBox(width: 6),
+                  Text('รายการ'),
+                ],
+              ),
+            ),
+            Tab(
+              height: 36,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.insights, size: 16),
+                  SizedBox(width: 6),
+                  Text('สรุปผล'),
+                ],
+              ),
+            ),
           ],
         ),
         Expanded(
@@ -108,24 +134,36 @@ class _TransactionsState extends State<TransactionsScreen> {
           child: const Icon(Icons.add),
         ),
         body: xs.isEmpty
-            ? const Center(child: Text('ยังไม่มีรายการ'))
+            ? FarmerEmptyState(icon: Icons.receipt_long_outlined, title: 'ยังไม่มีรายการ', subtitle: 'กดปุ่ม + เพื่อเพิ่มรายการการเงิน', actionLabel: 'เพิ่มรายการ', onAction: () => _form())
             : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                 itemCount: xs.length,
                 itemBuilder: (_, i) {
                   final x = xs[i];
                   final inc = x.type == 'income';
                   return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
-                      leading: Icon(
-                        inc ? Icons.arrow_upward : Icons.arrow_downward,
-                        color: inc ? Colors.green : Colors.red,
+                      leading: FarmerSquareIcon(
+                        icon: inc
+                            ? Icons.arrow_downward_rounded
+                            : Icons.arrow_upward_rounded,
+                        bg: inc ? kGreenSoft : kRedSoft,
+                        fg: inc ? const Color(0xFF0F7C51) : kRed,
                       ),
                       title: Text(x.item),
-                      subtitle: Text('${x.category} • ${_day(x.date)}'),
+                      subtitle: Text('${x.category} • ${ThaiDate.format(x.date)}'),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('${inc ? '+' : '-'}${_money(x.amount)} บาท'),
+                          Text(
+                            '${inc ? '+' : '-'}${_money(x.amount)} บาท',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: inc ? const Color(0xFF0F7C51) : kRed,
+                            ),
+                          ),
                           PopupMenuButton<String>(
                             onSelected: (v) async {
                               if (v == 'edit') _form(item: x);
@@ -301,7 +339,7 @@ class _TxDialogState extends State<_TxDialog> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text('วันที่: ${_day(date)}'),
+              title: Text('วันที่: ${ThaiDate.format(date)}'),
               trailing: const Icon(Icons.calendar_today),
               onTap: () async {
                 final d = await showDatePicker(
@@ -336,6 +374,9 @@ class SummaryScreen extends StatefulWidget {
   State<SummaryScreen> createState() => _SummaryState();
 }
 
+double _num(dynamic v) =>
+    v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
+
 class _SummaryState extends State<SummaryScreen> {
   String period = 'month';
   DateTime date = DateTime.now();
@@ -363,74 +404,190 @@ class _SummaryState extends State<SummaryScreen> {
     );
   }
 
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (d != null) {
+      setState(() {
+        date = d;
+        _load();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext c) => FutureBuilder<Map<String, dynamic>>(
     future: f,
     builder: (c, s) {
-      if (s.hasError)
-        return Center(child: Text('โหลดสรุปไม่สำเร็จ: ${s.error}'));
+      if (s.hasError) {
+        return FarmerEmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'โหลดสรุปไม่สำเร็จ',
+          subtitle: '${s.error}',
+          actionLabel: 'ลองใหม่',
+          actionIcon: Icons.refresh,
+          onAction: () => setState(_load),
+        );
+      }
       if (!s.hasData) return const Center(child: CircularProgressIndicator());
       final x = s.data!;
-      final cats = x['byCategory'] is List ? x['byCategory'] as List : const [];
+      final income = _num(x['income']);
+      final expense = _num(x['expense']);
+      final profit = _num(x['profit']);
+      final cats = x['byCategory'] is List
+          ? (x['byCategory'] as List)
+          : const [];
+      final total = cats.fold<double>(
+        0,
+        (a, e) => a + (e is Map ? _num(e['amount']) : 0),
+      );
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
-          DropdownButton<String>(
-            value: period,
-            items: const [
-              DropdownMenuItem(value: 'day', child: Text('วัน')),
-              DropdownMenuItem(value: 'month', child: Text('เดือน')),
-              DropdownMenuItem(value: 'year', child: Text('ปี')),
+          FarmerCard(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: period,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'ช่วงเวลา',
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'day', child: Text('รายวัน')),
+                      DropdownMenuItem(value: 'month', child: Text('รายเดือน')),
+                      DropdownMenuItem(value: 'year', child: Text('รายปี')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null)
+                        setState(() {
+                          period = v;
+                          _load();
+                        });
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton.icon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.calendar_today, size: 16),
+                  label: Text(ThaiDate.format(date)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FarmerStatTile(
+                  label: 'รายรับ',
+                  value: _money(income),
+                  unit: 'บาท',
+                  icon: Icons.arrow_downward_rounded,
+                  iconColor: const Color(0xFF0F7C51),
+                  valueColor: const Color(0xFF0F7C51),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FarmerStatTile(
+                  label: 'รายจ่าย',
+                  value: _money(expense),
+                  unit: 'บาท',
+                  icon: Icons.arrow_upward_rounded,
+                  iconColor: kRed,
+                  valueColor: kRed,
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null)
-                setState(() {
-                  period = v;
-                  _load();
-                });
-            },
           ),
-          TextButton.icon(
-            onPressed: () async {
-              final d = await showDatePicker(
-                context: c,
-                initialDate: date,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-              );
-              if (d != null)
-                setState(() {
-                  date = d;
-                  _load();
-                });
-            },
-            icon: const Icon(Icons.calendar_today),
-            label: Text(_day(date)),
+          const SizedBox(height: 10),
+          FarmerStatTile(
+            label: 'กำไรสุทธิ',
+            value: _money(profit),
+            unit: 'บาท',
+            icon: Icons.account_balance_wallet_outlined,
+            note: 'รายรับ − รายจ่ายในช่วงที่เลือก',
+            valueColor: profit >= 0 ? const Color(0xFF0F7C51) : kRed,
           ),
-          _metric('รายรับ', x['income'], Colors.green),
-          _metric('รายจ่าย', x['expense'], Colors.red),
-          _metric('กำไรสุทธิ', x['profit'], Colors.blue),
-          const Text(
-            'ยอดรวมตามหมวดหมู่',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          ...cats.map(
-            (e) => ListTile(
-              title: Text(e['category']?.toString() ?? ''),
-              trailing: Text('${_money(e['amount'])} บาท'),
+          const SizedBox(height: 12),
+          FarmerCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'ยอดรวมตามหมวดหมู่',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: kInk,
+                  ),
+                ),
+                if (cats.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Text(
+                      'ยังไม่มียอดตามหมวดหมู่ในช่วงนี้',
+                      style: TextStyle(fontSize: 12.5, color: kMuted),
+                    ),
+                  )
+                else
+                  for (final e in cats) _catRow(e is Map ? e : const {}, total),
+              ],
             ),
           ),
         ],
       );
     },
   );
-  Widget _metric(String t, d, Color col) => Card(
-    child: ListTile(
-      title: Text(t),
-      trailing: Text(
-        '${_money(d)} บาท',
-        style: TextStyle(color: col, fontWeight: FontWeight.bold),
+
+  Widget _catRow(Map<dynamic, dynamic> e, double total) {
+    final label = (e['category'] ?? '').toString();
+    final amount = _num(e['amount']);
+    final pct = total > 0 ? amount / total : 0.0;
+    final pctText = (pct * 100).round();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label.isEmpty ? 'อื่น ๆ' : label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: kText,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '${_money(amount)} บาท · $pctText%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: kMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          FarmerBar(value: pct),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }

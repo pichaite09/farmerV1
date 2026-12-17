@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
 import '../widgets/attachment_thumbnail.dart';
+import '../widgets/farmer_ui.dart';
 
 class PlotsScreen extends StatefulWidget {
   const PlotsScreen({super.key});
@@ -103,36 +104,40 @@ class _PlotsScreenState extends State<PlotsScreen> {
       return Scaffold(
         body: Column(
           children: [
-            Card(
-              margin: const EdgeInsets.all(12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _Summary(
-                      icon: Icons.landscape,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FarmerStatTile(
+                      icon: Icons.map_outlined,
                       label: 'จำนวนแปลง',
-                      value: '${plots.length} แปลง',
-                      color: Colors.orange,
+                      value: '${plots.length}',
+                      unit: 'แปลง',
+                      note: 'ทั้งหมดในบัญชีของคุณ',
                     ),
-                    _Summary(
-                      icon: Icons.straighten,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FarmerStatTile(
+                      icon: Icons.crop_square_rounded,
                       label: 'ขนาดทั้งหมด',
-                      value: '${total.toStringAsFixed(2)} ไร่',
-                      color: Colors.teal,
+                      value: total.toStringAsFixed(2),
+                      unit: 'ไร่',
+                      note: 'รวมทุกแปลง',
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 96),
                 itemCount: plots.length,
                 itemBuilder: (_, i) {
                   final p = plots[i];
                   return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: AttachmentThumbnail(parentType: 'plot', parentId: p.id),
                       title: Text(p.name),
@@ -275,7 +280,7 @@ class PlotFormDialogState extends State<PlotFormDialog> {
               decoration: const InputDecoration(labelText: 'ลักษณะดิน (ถ้ามี)'),
             ),
             const SizedBox(height: 8),
-            const Text('แนบรูปภาพได้หลังบันทึกแปลง (ออนไลน์เท่านั้น)', style: TextStyle(color: Colors.grey)),
+            const Text('แนบรูปภาพได้หลังบันทึกแปลง (ออนไลน์เท่านั้น)', style: TextStyle(fontSize: 12, color: kMuted)),
           ],
         ),
       ),
@@ -300,29 +305,6 @@ class PlotFormDialogState extends State<PlotFormDialog> {
   );
 }
 
-class _Summary extends StatelessWidget {
-  final IconData icon;
-  final String label, value;
-  final Color color;
-  const _Summary({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-  @override
-  Widget build(BuildContext c) => Column(
-    children: [
-      Icon(icon, color: color),
-      Text(label, style: Theme.of(c).textTheme.bodySmall),
-      Text(
-        value,
-        style: TextStyle(color: color, fontWeight: FontWeight.bold),
-      ),
-    ],
-  );
-}
-
 class _EmptyView extends StatelessWidget {
   final IconData icon;
   final String text;
@@ -333,24 +315,12 @@ class _EmptyView extends StatelessWidget {
     required this.onAdd,
   });
   @override
-  Widget build(BuildContext c) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 72, color: Colors.grey),
-        const SizedBox(height: 12),
-        Text(
-          text,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          onPressed: onAdd,
-          icon: const Icon(Icons.add),
-          label: const Text('เพิ่มรายการ'),
-        ),
-      ],
-    ),
+  Widget build(BuildContext c) => FarmerEmptyState(
+    icon: icon,
+    title: text,
+    subtitle: 'เพิ่มข้อมูลแรกของคุณเพื่อเริ่มจัดการฟาร์ม',
+    actionLabel: 'เพิ่มรายการ',
+    onAction: onAdd,
   );
 }
 
@@ -359,13 +329,12 @@ class _ErrorView extends StatelessWidget {
   final VoidCallback onRetry;
   const _ErrorView({required this.message, required this.onRetry});
   @override
-  Widget build(BuildContext c) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(message),
-        TextButton(onPressed: onRetry, child: const Text('ลองใหม่')),
-      ],
-    ),
+  Widget build(BuildContext c) => FarmerEmptyState(
+    icon: Icons.cloud_off_outlined,
+    title: 'โหลดข้อมูลไม่สำเร็จ',
+    subtitle: message,
+    actionLabel: 'ลองใหม่',
+    actionIcon: Icons.refresh,
+    onAction: onRetry,
   );
 }

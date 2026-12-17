@@ -11,6 +11,7 @@ import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
 import 'screens/admin_screen.dart';
 import 'services/notification_service.dart';
+import 'widgets/farmer_ui.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -59,28 +60,51 @@ class FarmerApp extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF168251),
+        seedColor: kGreen700,
         brightness: Brightness.light,
       ),
       scaffoldBackgroundColor: const Color(0xFFF1F7F1),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF176B45),
+        backgroundColor: kGreen800,
+        surfaceTintColor: Colors.transparent,
         foregroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: false,
+        iconTheme: IconThemeData(color: Colors.white),
+        actionsIconTheme: IconThemeData(color: Colors.white),
+        titleTextStyle: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+          letterSpacing: -0.1,
+        ),
       ),
-      cardTheme: CardThemeData(
+      cardTheme: const CardThemeData(
         elevation: 0,
         color: Colors.white,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          side: BorderSide(color: Color(0xFFE3EEE7)),
-          borderRadius: BorderRadius.all(Radius.circular(18)),
+          side: BorderSide(color: kLine),
+          borderRadius: BorderRadius.all(Radius.circular(20)),
         ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: kLineSoft,
+        thickness: 1,
+        space: 1,
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: kGreen700,
+        foregroundColor: Colors.white,
+        elevation: 2,
+        highlightElevation: 1,
+        shape: CircleBorder(),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: const Color(0xFF176B45),
+        indicatorColor: kGreen800,
         elevation: 8,
         height: 72,
         labelTextStyle: WidgetStateProperty.resolveWith(
@@ -90,7 +114,7 @@ class FarmerApp extends StatelessWidget {
                 ? FontWeight.w700
                 : FontWeight.w500,
             color: states.contains(WidgetState.selected)
-                ? const Color(0xFF176B45)
+                ? kGreen800
                 : const Color(0xFF596A60),
           ),
         ),
@@ -115,7 +139,7 @@ class FarmerApp extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF168251), width: 2),
+          borderSide: const BorderSide(color: kGreen700, width: 2),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
@@ -124,7 +148,7 @@ class FarmerApp extends StatelessWidget {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF168251),
+          backgroundColor: kGreen700,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(13),
@@ -134,7 +158,7 @@ class FarmerApp extends StatelessWidget {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF168251),
+          backgroundColor: kGreen700,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(13),
@@ -143,35 +167,98 @@ class FarmerApp extends StatelessWidget {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF168251),
+          foregroundColor: kGreen700,
           side: const BorderSide(color: Color(0xFF9BCDB1)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(13),
           ),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: kGreen700,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
       chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFFE2F7E9),
+        backgroundColor: kGreen50,
         side: BorderSide.none,
-        labelStyle: const TextStyle(color: Color(0xFF087342)),
+        labelStyle: const TextStyle(
+          color: kGreen800,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
       tabBarTheme: const TabBarThemeData(
-        labelColor: Color(0xFF168251),
-        unselectedLabelColor: Color(0xFF81928A),
-        indicatorColor: Color(0xFF168251),
+        labelColor: Colors.white,
+        unselectedLabelColor: kMuted,
+        indicatorSize: TabBarIndicatorSize.tab,
+        indicator: BoxDecoration(
+          color: kGreen800,
+          borderRadius: BorderRadius.all(Radius.circular(999)),
+        ),
+        dividerColor: Colors.transparent,
+        labelStyle: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         titleTextStyle: const TextStyle(
-          color: Color(0xFF18352A),
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
+          color: kInk,
+          fontSize: 19,
+          fontWeight: FontWeight.w800,
+        ),
+        contentTextStyle: const TextStyle(
+          color: kText,
+          fontSize: 13.5,
+          height: 1.5,
         ),
         actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: kGreen900,
+        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: kGreen700,
+        linearTrackColor: kLineSoft,
+        refreshBackgroundColor: kGreen50,
+      ),
       listTileTheme: const ListTileThemeData(
+        iconColor: kGreen700,
+        textColor: kInk,
+        titleTextStyle: TextStyle(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w600,
+          color: kInk,
+          height: 1.35,
+        ),
+        subtitleTextStyle: TextStyle(
+          fontSize: 12,
+          color: kMuted,
+          height: 1.45,
+        ),
         contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(14)),

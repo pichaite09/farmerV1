@@ -4,6 +4,7 @@ import '../utils/thai_date.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../widgets/farmer_ui.dart';
 import '../widgets/attachment_thumbnail.dart';
 import '../providers/category_provider.dart';
 
@@ -112,28 +113,22 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
       if (s.hasError) return Center(child: Text('${s.error}'));
       final xs = s.data ?? [];
       if (xs.isEmpty)
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.task_alt, size: 72, color: Colors.grey),
-              const Text('ยังไม่มีกิจกรรมที่บันทึกไว้'),
-              FilledButton.icon(
-                onPressed: () => _form(),
-                icon: const Icon(Icons.add),
-                label: const Text('เพิ่มกิจกรรม'),
-              ),
-            ],
-          ),
+        return FarmerEmptyState(
+          icon: Icons.task_alt_outlined,
+          title: 'ยังไม่มีกิจกรรมที่บันทึกไว้',
+          subtitle: 'บันทึกกิจกรรมในแปลงเพื่อดูประวัติและสรุปต้นทุน',
+          actionLabel: 'เพิ่มกิจกรรม',
+          onAction: () => _form(),
         );
       return Scaffold(
         body: ListView.builder(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           itemCount: xs.length,
           itemBuilder: (_, i) {
             final x = xs[i];
             final cycle = cycles.where((c) => c.id == x.cycleId).firstOrNull;
             return Card(
+              margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
                 leading: AttachmentThumbnail(
                   parentType: 'activity',
@@ -141,7 +136,10 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 ),
                 title: Text(
                   x.type,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: kInk,
+                  ),
                 ),
                 subtitle: Text(
                   '${x.description ?? ''}\n${cycle == null ? 'ไม่ระบุแปลง • ไม่ระบุรอบ' : '${cycle.plotName} • ${cycle.name}'} • ${ThaiDate.format(x.date)}',
@@ -339,7 +337,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ),
             const Text(
               'แนบรูปภาพได้หลังบันทึกกิจกรรม (ออนไลน์เท่านั้น)',
-              style: TextStyle(color: Colors.grey),
+              style: TextStyle(fontSize: 12, color: kMuted),
             ),
           ],
         ),
