@@ -4,7 +4,11 @@ import 'package:intl/intl.dart';
 import '../utils/thai_date.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../services/offline_queue.dart' show OfflineQueuedException;
+import '../services/quick_draft.dart';
+import '../providers/active_cycle.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/quick_form.dart';
 
 String _day(DateTime d) => d.toIso8601String().split('T').first;
 final _thousands = NumberFormat('#,##0.##', 'en');
@@ -12,6 +16,7 @@ String _money(dynamic v) {
   final n = v is num ? v : num.tryParse('${v ?? ''}');
   return n == null ? '${v ?? 0}' : _thousands.format(n);
 }
+
 Future<bool> _confirm(BuildContext c, String m) => showDialog<bool>(
   context: c,
   builder: (x) => AlertDialog(
@@ -30,19 +35,30 @@ Future<bool> _confirm(BuildContext c, String m) => showDialog<bool>(
   ),
 ).then((v) => v ?? false);
 
-Future<bool?> showNewTransactionDialog(BuildContext context) async {
+Future<bool?> showNewTransactionDialog(
+  BuildContext context, {
+  String? initialCycleId,
+  String? prefillItem,
+  String? initialType,
+}) async {
   final api = context.read<ApiSession>().api;
   final cycles = await api.cycles();
   final cats = await api.categories();
   if (!context.mounted) return false;
-  return showDialog<bool>(
-    context: context,
-    builder: (_) => _TxDialog(
+  final activeId =
+      initialCycleId ?? maybeRead<ActiveCycleController>(context)?.active?.id;
+  final res = await showQuickPage<bool>(
+    context,
+    _TxDialog(
       cycles: cycles,
       income: cats.incomeCategories,
       expense: cats.expenseCategories,
+      initialCycleId: activeId,
+      prefillItem: prefillItem,
+      initialType: initialType,
     ),
   );
+  return res ?? false;
 }
 
 class FinanceScreen extends StatelessWidget {
@@ -109,13 +125,17 @@ class _TransactionsState extends State<TransactionsScreen> {
     final cs = await a.cycles();
     final cats = await a.categories();
     if (!mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => _TxDialog(
+    final activeId = item == null
+        ? maybeRead<ActiveCycleController>(context)?.active?.id
+        : null;
+    final ok = await showQuickPage<bool>(
+      context,
+      _TxDialog(
         transaction: item,
         cycles: cs,
         income: cats.incomeCategories,
         expense: cats.expenseCategories,
+        initialCycleId: activeId,
       ),
     );
     if (ok == true) _refresh();
@@ -134,7 +154,13 @@ class _TransactionsState extends State<TransactionsScreen> {
           child: const Icon(Icons.add),
         ),
         body: xs.isEmpty
-            ? FarmerEmptyState(icon: Icons.receipt_long_outlined, title: 'ยังไม่มีรายการ', subtitle: 'กดปุ่ม + เพื่อเพิ่มรายการการเงิน', actionLabel: 'เพิ่มรายการ', onAction: () => _form())
+            ? FarmerEmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'ยังไม่มีรายการ',
+                subtitle: 'กดปุ่ม + เพื่อเพิ่มรายการการเงิน',
+                actionLabel: 'เพิ่มรายการ',
+                onAction: () => _form(),
+              )
             : ListView.builder(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                 itemCount: xs.length,
@@ -152,7 +178,9 @@ class _TransactionsState extends State<TransactionsScreen> {
                         fg: inc ? const Color(0xFF0F7C51) : kRed,
                       ),
                       title: Text(x.item),
-                      subtitle: Text('${x.category} • ${ThaiDate.format(x.date)}'),
+                      subtitle: Text(
+                        '${x.category} • ${ThaiDate.format(x.date)}',
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -207,163 +235,387 @@ class _TxDialog extends StatefulWidget {
   final FarmerTransaction? transaction;
   final List<ProductionCycle> cycles;
   final List<String> income, expense;
+  final String? initialCycleId;
+  final String? prefillItem;
+  final String? initialType;
   const _TxDialog({
     this.transaction,
     required this.cycles,
     required this.income,
     required this.expense,
+    this.initialCycleId,
+    this.prefillItem,
+    this.initialType,
   });
   @override
   State<_TxDialog> createState() => _TxDialogState();
 }
 
 class _TxDialogState extends State<_TxDialog> {
+  static const _draftKey = 'money';
   late TextEditingController item, amount;
+  late final DraftWriter _draft;
   late String type;
   String? category, cycle;
   late DateTime date;
   bool saving = false;
+  bool _draftRestored = false;
+  bool _savedAny = false;
+  String? _itemError, _amountError, _categoryError;
+
   @override
   void initState() {
     super.initState();
     final t = widget.transaction;
-    type = t?.type ?? 'expense';
-    item = TextEditingController(text: t?.item ?? '');
+    final initType = widget.initialType;
+    type =
+        t?.type ??
+        ((initType == 'income' || initType == 'expense')
+            ? initType!
+            : 'expense');
+    item = TextEditingController(text: t?.item ?? widget.prefillItem ?? '');
     amount = TextEditingController(text: t == null ? '' : t.amount.toString());
     date = t?.date ?? DateTime.now();
-    cycle = t?.cycleId;
+    final preferredCycle = t?.cycleId ?? widget.initialCycleId;
+    cycle =
+        (preferredCycle != null &&
+            widget.cycles.any((c) => c.id == preferredCycle))
+        ? preferredCycle
+        : (t == null && widget.initialCycleId == null ? null : t?.cycleId);
     final xs = type == 'income' ? widget.income : widget.expense;
     category = xs.contains(t?.category)
         ? t!.category
         : (xs.isEmpty ? null : xs.first);
+    _draft = DraftWriter(_draftKey);
+    if (t == null) {
+      item.addListener(_touchDraft);
+      amount.addListener(_touchDraft);
+      _restoreDraft();
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    if (widget.prefillItem != null) {
+      // Prefill from a completed task wins over a stale draft.
+      _draft.enabled = true;
+      return;
+    }
+    final d = await QuickDraft.load(_draftKey);
+    if (!mounted) return;
+    if (d != null) {
+      final savedType = d['type'];
+      if (savedType == 'income' || savedType == 'expense') {
+        type = savedType as String;
+      }
+      final savedCat = d['category'];
+      final xs = type == 'income' ? widget.income : widget.expense;
+      category = xs.contains(savedCat) ? savedCat as String : category;
+      item.text = (d['item'] as String?) ?? '';
+      amount.text = (d['amount'] as String?) ?? '';
+      final savedCycle = d['cycleId'];
+      cycle =
+          (savedCycle is String && widget.cycles.any((c) => c.id == savedCycle))
+          ? savedCycle
+          : cycle;
+      date = DateTime.tryParse((d['date'] as String?) ?? '') ?? date;
+      _draftRestored = true;
+    }
+    _draft.enabled = true;
   }
 
   @override
   void dispose() {
+    if (widget.transaction == null) {
+      item.removeListener(_touchDraft);
+      amount.removeListener(_touchDraft);
+      _draft.dispose();
+    }
     item.dispose();
     amount.dispose();
     super.dispose();
   }
 
-  Future<void> save() async {
-    final n = double.tryParse(amount.text);
-    if (item.text.trim().isEmpty || category == null || n == null) return;
+  Map<String, dynamic> _draftMap() => {
+    'type': type,
+    'item': item.text,
+    'amount': amount.text,
+    'category': category,
+    'cycleId': cycle,
+    'date': date.toIso8601String(),
+  };
+
+  void _touchDraft() => _draft.schedule(_draftMap);
+
+  Future<void> _pickCycle() async {
+    final v = await pickCycleId(
+      context,
+      cycles: widget.cycles,
+      selectedId: cycle,
+      allowNone: true,
+    );
+    if (v == null) return;
+    setState(() => cycle = v.isEmpty ? null : v);
+    _touchDraft();
+  }
+
+  Future<void> _resetForm({bool removeDraft = true}) async {
+    if (removeDraft) await _draft.clear();
+    _draft.reset();
+    _draft.enabled = widget.transaction == null;
+    if (!mounted) return;
+    setState(() {
+      item.clear();
+      amount.clear();
+      _itemError = null;
+      _amountError = null;
+      _categoryError = null;
+      _draftRestored = false;
+    });
+  }
+
+  Future<void> _save() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final itemText = item.text.trim();
+    final n = double.tryParse(amount.text.trim());
+    setState(() {
+      _itemError = itemText.isEmpty ? 'กรอกชื่อรายการ' : null;
+      _amountError = (n == null || n <= 0) ? 'กรอกจำนวนเงินมากกว่า 0' : null;
+      _categoryError = category == null ? 'เลือกหมวดหมู่' : null;
+    });
+    if (_itemError != null || _amountError != null || _categoryError != null) {
+      return;
+    }
     setState(() => saving = true);
     final b = {
       'type': type,
       'category': category,
-      'item': item.text.trim(),
+      'item': itemText,
       'amount': n,
       'date': _day(date),
       'cycleId': cycle,
     };
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final a = context.read<ApiSession>().api;
-      if (widget.transaction == null)
+      if (widget.transaction == null) {
         await a.createTransaction(b);
-      else
+      } else {
         await a.updateTransaction(widget.transaction!.id, b);
-      if (mounted) Navigator.pop(context, true);
+      }
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      setState(() => saving = false);
+      final cyc = widget.cycles.where((c) => c.id == cycle).firstOrNull;
+      final action = await showQuickSavedSheet(
+        context,
+        title: widget.transaction == null
+            ? 'บันทึกรายการแล้ว'
+            : 'อัปเดตรายการแล้ว',
+        subtitle:
+            '${type == 'income' ? 'รายรับ' : 'รายจ่าย'} • ${_money(n)} บาท\n${category ?? ''}${cyc == null ? ' • ไม่ระบุรอบ' : ' • ${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}',
+        canContinue: widget.transaction == null,
+      );
+      if (!mounted) return;
+      if (action == QuickSavedAction.again && widget.transaction == null) {
+        await _resetForm(removeDraft: false);
+      } else {
+        Navigator.pop(context, true);
+      }
+    } on OfflineQueuedException {
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('ออฟไลน์: บันทึกรายการเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์'),
+        ),
+      );
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      if (mounted) {
+        setState(() => saving = false);
+        messenger.showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      }
+      return;
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted && saving) setState(() => saving = false);
     }
+  }
+
+  Widget _typeSwitch() {
+    Widget seg(String v, String label, Color fg) {
+      final sel = type == v;
+      return Expanded(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: () {
+              if (type == v) return;
+              setState(() {
+                type = v;
+                final cs = type == 'income' ? widget.income : widget.expense;
+                if (!cs.contains(category)) {
+                  category = cs.isEmpty ? null : cs.first;
+                }
+                _categoryError = null;
+              });
+              _touchDraft();
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: sel ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(11),
+                boxShadow: sel
+                    ? const [
+                        BoxShadow(
+                          color: Color(0x14093F25),
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                  color: sel ? fg : kMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: kGreen25,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kLine),
+      ),
+      child: Row(
+        children: [
+          seg('expense', 'รายจ่าย', kRed),
+          const SizedBox(width: 4),
+          seg('income', 'รายรับ', kGreen800),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext c) {
     final xs = type == 'income' ? widget.income : widget.expense;
-    return AlertDialog(
-      title: Text(widget.transaction == null ? 'เพิ่มรายการ' : 'แก้ไขรายการ'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'expense', label: Text('รายจ่าย')),
-                ButtonSegment(value: 'income', label: Text('รายรับ')),
-              ],
-              selected: {type},
-              onSelectionChanged: (v) => setState(() {
-                type = v.first;
-                final cs = type == 'income' ? widget.income : widget.expense;
-                category = cs.contains(category)
-                    ? category
-                    : (cs.isEmpty ? null : cs.first);
-              }),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: cycle ?? '',
-              decoration: const InputDecoration(
-                labelText: 'เกี่ยวข้องกับ (ไม่บังคับ)',
-              ),
-              items: [
-                const DropdownMenuItem(
-                  value: '',
-                  child: Text('ทั่วไป (ไม่ระบุรอบ)'),
-                ),
-                ...widget.cycles.map(
-                  (x) => DropdownMenuItem(
-                    value: x.id,
-                    child: Text('${x.plotName} • ${x.name}'),
-                  ),
-                ),
-              ],
-              onChanged: (v) => setState(() => cycle = v == '' ? null : v),
-            ),
-            const SizedBox(height: 12),
-            TextField(
+    final cyc = widget.cycles.where((x) => x.id == cycle).firstOrNull;
+    final isEdit = widget.transaction != null;
+    return PopScope(
+      canPop: !_savedAny,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) Navigator.pop(c, true);
+      },
+      child: QuickFormFrame(
+        title: isEdit ? 'แก้ไขรายการ' : 'บันทึกรายรับ–รายจ่าย',
+        contextIcon: Icons.link_rounded,
+        contextLabel: 'เกี่ยวข้องกับรอบการผลิต',
+        contextValue: cyc == null
+            ? 'ไม่ระบุรอบ (ทั่วไป)'
+            : '${cyc.plotName} • ${cyc.name}',
+        onContextTap: _pickCycle,
+        submitLabel: isEdit ? 'บันทึกการแก้ไข' : 'บันทึกรายการ',
+        footerCaption: isEdit
+            ? null
+            : 'ผูกกับรอบปัจจุบันอัตโนมัติ · แตะแถบด้านบนเพื่อเปลี่ยน',
+        saving: saving,
+        onSubmit: _save,
+        onBack: () => Navigator.pop(c, _savedAny ? true : null),
+        children: [
+          if (_draftRestored) QuickDraftBanner(onClear: () => _resetForm()),
+          QuickSection(label: 'ประเภทรายการ', child: _typeSwitch()),
+          QuickSection(
+            label: 'ชื่อรายการ',
+            hint: 'จำเป็น',
+            child: TextFormField(
               controller: item,
-              decoration: const InputDecoration(labelText: 'รายการ'),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: category,
-              decoration: const InputDecoration(labelText: 'หมวดหมู่'),
-              items: xs
-                  .map((x) => DropdownMenuItem(value: x, child: Text(x)))
-                  .toList(),
-              onChanged: (v) => setState(() => category = v),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: amount,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'จำนวนเงิน (บาท)'),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('วันที่: ${ThaiDate.format(date)}'),
-              trailing: const Icon(Icons.calendar_today),
-              onTap: () async {
-                final d = await showDatePicker(
-                  context: c,
-                  initialDate: date,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2100),
-                );
-                if (d != null) setState(() => date = d);
+              textInputAction: TextInputAction.next,
+              maxLength: 80,
+              decoration: InputDecoration(
+                hintText: type == 'income'
+                    ? 'เช่น ขายข้าวเปลือก'
+                    : 'เช่น ปุ๋ยยูเรีย 46-0-0',
+                counterText: '',
+                errorText: _itemError,
+              ),
+              onChanged: (_) {
+                if (_itemError != null) setState(() => _itemError = null);
               },
             ),
-          ],
-        ),
+          ),
+          QuickSection(
+            label: 'จำนวนเงิน',
+            child: QuickAmountField(
+              controller: amount,
+              errorText: _amountError,
+              label: 'จำนวนเงิน (บาท)',
+            ),
+          ),
+          QuickSection(
+            label: 'หมวดหมู่',
+            hint: '${xs.length} หมวด',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (xs.isEmpty)
+                  const Text(
+                    'ยังไม่มีหมวดหมู่ในระบบ',
+                    style: TextStyle(fontSize: 12.5, color: kMuted),
+                  )
+                else
+                  QuickChips(
+                    options: xs,
+                    value: category,
+                    onChanged: (v) {
+                      setState(() {
+                        category = v;
+                        _categoryError = null;
+                      });
+                      _touchDraft();
+                    },
+                  ),
+                if (_categoryError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _categoryError!,
+                      style: const TextStyle(
+                        fontSize: 11.6,
+                        color: kRed,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          QuickSection(
+            label: 'วันที่',
+            child: QuickDateChips(
+              value: date,
+              onChanged: (d) {
+                setState(() => date = d);
+                _touchDraft();
+              },
+            ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(c),
-          child: const Text('ยกเลิก'),
-        ),
-        FilledButton(
-          onPressed: saving ? null : save,
-          child: const Text('บันทึก'),
-        ),
-      ],
     );
   }
 }

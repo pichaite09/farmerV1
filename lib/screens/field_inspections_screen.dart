@@ -8,7 +8,11 @@ import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../utils/thai_date.dart';
 import '../services/api_session.dart';
+import '../services/offline_queue.dart' show OfflineQueuedException;
+import '../services/quick_draft.dart';
+import '../providers/active_cycle.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/quick_form.dart';
 
 const _inspectionStatuses = <String, String>{
   'good': 'ปกติ',
@@ -37,7 +41,10 @@ String _followUpSummary(FieldInspection x) {
   return 'งานติดตามผล: ${x.followUpTaskId} • ${_followUpStatusLabel(x.followUpStatus)}';
 }
 
-Future<bool?> showNewFieldInspectionDialog(BuildContext context) async {
+Future<bool?> showNewFieldInspectionDialog(
+  BuildContext context, {
+  String? initialCycleId,
+}) async {
   final api = context.read<ApiSession>().api;
   final results = await Future.wait([api.plots(), api.cycles()]);
   if (!context.mounted) return false;
@@ -49,35 +56,17 @@ Future<bool?> showNewFieldInspectionDialog(BuildContext context) async {
     ).showSnackBar(const SnackBar(content: Text('กรุณาสร้างแปลงเกษตรก่อน')));
     return false;
   }
-  final body = await showDialog<Map<String, dynamic>>(
-    context: context,
-    builder: (_) => FieldInspectionFormDialog(plots: plots, cycles: cycles),
+  final activeId =
+      initialCycleId ?? maybeRead<ActiveCycleController>(context)?.active?.id;
+  final res = await showQuickPage<bool>(
+    context,
+    FieldInspectionFormDialog(
+      plots: plots,
+      cycles: cycles,
+      initialCycleId: activeId,
+    ),
   );
-  if (body == null || !context.mounted) return false;
-  final files = body.remove('_files') as List<XFile>? ?? [];
-  body['inspectionDate'] = _apiDate(body['inspectionDate'] as String);
-  if (body['cycleId'] == null) body.remove('cycleId');
-  if (body['followUpDate'] == null) {
-    body.remove('followUpDate');
-  } else {
-    body['followUpDate'] = _apiDate(body['followUpDate'] as String);
-  }
-  try {
-    final inspection = await api.createFieldInspection(body);
-    if (files.isNotEmpty) {
-      await api.uploadAttachments(
-        parentType: 'field_inspection',
-        parentId: inspection.id,
-        files: files,
-      );
-    }
-    return true;
-  } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    }
-    return false;
-  }
+  return res ?? false;
 }
 
 class FieldInspectionsScreen extends StatefulWidget {
@@ -195,10 +184,12 @@ class _FieldInspectionsScreenState extends State<FieldInspectionsScreen> {
 class FieldInspectionFormDialog extends StatefulWidget {
   final List<Plot> plots;
   final List<ProductionCycle> cycles;
+  final String? initialCycleId;
   const FieldInspectionFormDialog({
     super.key,
     required this.plots,
     required this.cycles,
+    this.initialCycleId,
   });
   @override
   State<FieldInspectionFormDialog> createState() =>
@@ -206,248 +197,654 @@ class FieldInspectionFormDialog extends StatefulWidget {
 }
 
 class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
-  final formKey = GlobalKey<FormState>();
+  static const _draftKey = 'inspection';
   late String plotId, status;
   String? cycleId;
   late DateTime date;
   final notes = TextEditingController(),
       recommendation = TextEditingController();
-  final checks = <String, bool>{
-    for (final key in _checklistLabels.keys) key: false,
+  late final DraftWriter _draft;
+  final checks = <String, bool?>{
+    for (final key in _checklistLabels.keys) key: null,
   };
   bool followUp = false;
-  bool followUpDateError = false;
+  bool _followUpError = false;
+  bool _showDetails = false;
+  bool _draftRestored = false;
+  bool saving = false;
+  bool _savedAny = false;
+  String? _checkError;
   DateTime? followUpDate;
   List<XFile> files = [];
 
   @override
   void initState() {
     super.initState();
-    final firstCycle = widget.cycles.firstOrNull;
-    plotId = firstCycle?.plotId ?? widget.plots.first.id;
-    cycleId = firstCycle?.id;
+    final preferred = widget.initialCycleId ?? widget.cycles.firstOrNull?.id;
+    final match = preferred == null
+        ? null
+        : widget.cycles.where((c) => c.id == preferred).firstOrNull;
+    cycleId = match?.id;
+    plotId = match?.plotId ?? widget.plots.first.id;
+    cycleId ??= widget.cycles
+        .where((c) => c.plotId == plotId && c.status == 'active')
+        .firstOrNull
+        ?.id;
     status = 'good';
     date = DateTime.now();
+    _draft = DraftWriter(_draftKey);
+    notes.addListener(_touchDraft);
+    recommendation.addListener(_touchDraft);
+    _restoreDraft();
+  }
+
+  Future<void> _restoreDraft() async {
+    final d = await QuickDraft.load(_draftKey);
+    if (!mounted) return;
+    if (d != null) {
+      setState(() {
+        final savedPlot = d['plotId'];
+        if (savedPlot is String && widget.plots.any((p) => p.id == savedPlot)) {
+          plotId = savedPlot;
+        }
+        final savedCycle = d['cycleId'];
+        if (savedCycle is String &&
+            widget.cycles.any(
+              (c) => c.id == savedCycle && c.plotId == plotId,
+            )) {
+          cycleId = savedCycle;
+        }
+        final savedStatus = d['status'];
+        if (savedStatus is String &&
+            _inspectionStatuses.containsKey(savedStatus)) {
+          status = savedStatus;
+        }
+        date = DateTime.tryParse((d['date'] as String?) ?? '') ?? date;
+        final rawChecks = d['checks'];
+        if (rawChecks is Map) {
+          for (final key in checks.keys) {
+            final v = rawChecks[key];
+            checks[key] = v is bool ? v : null;
+          }
+        }
+        notes.text = (d['notes'] as String?) ?? '';
+        recommendation.text = (d['recommendation'] as String?) ?? '';
+        followUp = d['followUp'] == true;
+        followUpDate = DateTime.tryParse((d['followUpDate'] as String?) ?? '');
+        _showDetails = d['showDetails'] == true || _showDetails;
+      });
+      _draftRestored = true;
+    }
+    _draft.enabled = true;
   }
 
   @override
   void dispose() {
+    notes.removeListener(_touchDraft);
+    recommendation.removeListener(_touchDraft);
+    _draft.dispose();
     notes.dispose();
     recommendation.dispose();
     super.dispose();
   }
 
-  Future<void> _pickDate({bool follow = false}) async {
+  Map<String, dynamic> _draftMap() => {
+    'plotId': plotId,
+    'cycleId': cycleId,
+    'date': date.toIso8601String(),
+    'status': status,
+    'checks': checks,
+    'notes': notes.text,
+    'recommendation': recommendation.text,
+    'followUp': followUp,
+    'followUpDate': followUpDate?.toIso8601String(),
+    'showDetails': _showDetails,
+  };
+
+  void _touchDraft() => _draft.schedule(_draftMap);
+
+  Future<void> _pickCycle() async {
+    final v = await pickCycleId(
+      context,
+      cycles: widget.cycles.where((c) => c.plotId == plotId).toList(),
+      selectedId: cycleId,
+      allowNone: true,
+    );
+    if (v == null) return;
+    setState(() => cycleId = v.isEmpty ? null : v);
+    _touchDraft();
+  }
+
+  Future<void> _pickFollowUp() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: followUpDate ?? date,
+      initialDate: followUpDate ?? DateTime.now().add(const Duration(days: 3)),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
-    if (picked != null)
+    if (picked != null) {
       setState(() {
-        if (follow)
-          followUpDate = picked;
-        else
-          date = picked;
-        if (follow) followUpDateError = false;
+        followUpDate = picked;
+        _followUpError = false;
       });
+      _touchDraft();
+    }
+  }
+
+  Future<void> _resetForm({bool removeDraft = true}) async {
+    if (removeDraft) await _draft.clear();
+    _draft.reset();
+    _draft.enabled = true;
+    if (!mounted) return;
+    setState(() {
+      for (final key in checks.keys) {
+        checks[key] = null;
+      }
+      notes.clear();
+      recommendation.clear();
+      status = 'good';
+      followUp = false;
+      _followUpError = false;
+      followUpDate = null;
+      files = [];
+      _showDetails = false;
+      _checkError = null;
+      _draftRestored = false;
+      date = DateTime.now();
+    });
+  }
+
+  void _setCheck(String key, bool value) {
+    setState(() {
+      checks[key] = value;
+      _checkError = null;
+      if (!value && status == 'good') status = 'attention';
+    });
+    _touchDraft();
+  }
+
+  void _allNormal() {
+    setState(() {
+      for (final key in checks.keys) {
+        checks[key] = true;
+      }
+      _checkError = null;
+    });
+    _touchDraft();
+  }
+
+  Future<void> _save() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final missing = checks.values.where((v) => v == null).length;
+    setState(() {
+      _checkError = missing > 0
+          ? 'ตรวจเช็กลิสต์ให้ครบทั้ง 4 ข้อก่อนบันทึก'
+          : null;
+      _followUpError = followUp && followUpDate == null;
+    });
+    if (_checkError != null || _followUpError) return;
+    final cleanChecks = {
+      for (final e in checks.entries) e.key: e.value ?? false,
+    };
+    final body = <String, dynamic>{
+      'plotId': plotId,
+      if (cycleId != null) 'cycleId': cycleId,
+      'inspectionDate': _apiDate(date.toIso8601String()),
+      'overallStatus': status,
+      'checklist': cleanChecks,
+      'notes': notes.text.trim(),
+      'recommendation': recommendation.text.trim(),
+      'followUpRequired': followUp,
+      if (followUp && followUpDate != null)
+        'followUpDate': _apiDate(followUpDate!.toIso8601String()),
+    };
+    setState(() => saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final api = context.read<ApiSession>().api;
+      final inspection = await api.createFieldInspection(body);
+      var uploadNote = '';
+      if (files.isNotEmpty) {
+        try {
+          await api.uploadAttachments(
+            parentType: 'field_inspection',
+            parentId: inspection.id,
+            files: files,
+          );
+        } on OfflineQueuedException {
+          uploadNote = ' • รูปเข้าคิวอัปโหลด';
+        } catch (_) {
+          uploadNote = ' • แนบรูปไม่สำเร็จ';
+        }
+      }
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      setState(() => saving = false);
+      final plotName = widget.plots
+          .where((p) => p.id == plotId)
+          .firstOrNull
+          ?.name;
+      final cyc = widget.cycles.where((c) => c.id == cycleId).firstOrNull;
+      final passed = cleanChecks.values.where((v) => v).length;
+      final action = await showQuickSavedSheet(
+        context,
+        title: 'บันทึกการตรวจแปลงแล้ว',
+        subtitle:
+            '${plotName ?? ''} • ${_inspectionStatuses[status] ?? status} • เช็กลิสต์ปกติ $passed/4$uploadNote\n${cyc == null ? 'ไม่ระบุรอบ' : '${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}',
+      );
+      if (!mounted) return;
+      if (action == QuickSavedAction.again) {
+        await _resetForm(removeDraft: false);
+      } else {
+        Navigator.pop(context, true);
+      }
+    } on OfflineQueuedException {
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            files.isEmpty
+                ? 'ออฟไลน์: บันทึกการตรวจแปลงเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์'
+                : 'ออฟไลน์: บันทึกการตรวจเข้าคิวแล้ว · รูปไม่ถูกแนบ (ต้องออนไลน์)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => saving = false);
+        messenger.showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      }
+      return;
+    } finally {
+      if (mounted && saving) setState(() => saving = false);
+    }
+  }
+
+  Widget _checkToggle(String key, bool value, String label) {
+    final selected = checks[key] == value;
+    final bg = value ? kGreen50 : kRedSoft;
+    final fg = value ? kGreen800 : kRed;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => _setCheck(key, value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? bg : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: selected ? fg : kLine),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.8,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? fg : kMuted,
+              height: 1.2,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('เพิ่มการตรวจแปลง'),
-    content: Form(
-      key: formKey,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
-              value: plotId,
-              decoration: const InputDecoration(labelText: 'แปลงเกษตร'),
-              items: widget.plots
-                  .map(
-                    (x) => DropdownMenuItem(value: x.id, child: Text(x.name)),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) {
-                  setState(() {
-                    plotId = v;
-                    cycleId = widget.cycles
-                        .where((x) => x.plotId == v)
-                        .firstOrNull
-                        ?.id;
-                  });
-                }
+  Widget build(BuildContext context) {
+    final plot = widget.plots.where((p) => p.id == plotId).firstOrNull;
+    final cyc = widget.cycles.where((c) => c.id == cycleId).firstOrNull;
+    final passed = checks.values.where((v) => v == true).length;
+    final today = DateTime.now();
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    int? presetDays;
+    if (followUpDate != null) {
+      final d = DateTime(
+        followUpDate!.year,
+        followUpDate!.month,
+        followUpDate!.day,
+      );
+      final diff = d.difference(todayOnly).inDays;
+      if (diff == 3 || diff == 7 || diff == 14) presetDays = diff;
+    }
+    final isCustomDate = followUpDate != null && presetDays == null;
+    return PopScope(
+      canPop: !_savedAny,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) Navigator.pop(context, true);
+      },
+      child: QuickFormFrame(
+        title: 'ตรวจแปลง',
+        contextIcon: Icons.agriculture_outlined,
+        contextLabel: 'รอบการผลิต',
+        contextValue: cyc == null
+            ? 'ไม่ระบุรอบ (ทั่วไป)'
+            : '${cyc.plotName} • ${cyc.name}',
+        onContextTap: _pickCycle,
+        submitLabel: 'บันทึกการตรวจ',
+        footerCaption:
+            'เช็กลิสต์ครบ 4 ข้อ · สถานะเฝ้าระวังถูกเลือกให้เมื่อพบปัญหา',
+        saving: saving,
+        onSubmit: _save,
+        onBack: () => Navigator.pop(context, _savedAny ? true : null),
+        children: [
+          if (_draftRestored) QuickDraftBanner(onClear: () => _resetForm()),
+          QuickSection(
+            label: 'แปลงที่ตรวจ',
+            hint: '${widget.plots.length} แปลง',
+            child: QuickChips(
+              options: widget.plots.map((p) => p.name).toList(),
+              value: plot?.name,
+              onChanged: (name) {
+                final pick = widget.plots
+                    .where((p) => p.name == name)
+                    .firstOrNull;
+                if (pick == null) return;
+                setState(() {
+                  plotId = pick.id;
+                  final preferred = widget.cycles
+                      .where((c) => c.id == cycleId && c.plotId == pick.id)
+                      .firstOrNull;
+                  cycleId =
+                      preferred?.id ??
+                      widget.cycles
+                          .where(
+                            (c) => c.plotId == pick.id && c.status == 'active',
+                          )
+                          .firstOrNull
+                          ?.id;
+                });
+                _touchDraft();
               },
-              validator: (v) => v == null ? 'กรุณาเลือกแปลง' : null,
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String?>(
-              value: cycleId,
-              hint: const Text('ไม่ผูกรอบผลิต'),
-              items: widget.cycles
-                  .where((x) => x.plotId == plotId)
-                  .map(
-                    (x) => DropdownMenuItem(value: x.id, child: Text(x.name)),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                setState(() => cycleId = v);
+          ),
+          QuickSection(
+            label: 'สถานะโดยรวม',
+            child: QuickChips(
+              options: _inspectionStatuses.values.toList(),
+              value: _inspectionStatuses[status],
+              onChanged: (label) {
+                final key = _inspectionStatuses.entries
+                    .firstWhere((e) => e.value == label)
+                    .key;
+                setState(() => status = key);
+                _touchDraft();
               },
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: status,
-              decoration: const InputDecoration(labelText: 'สถานะโดยรวม'),
-              items: _inspectionStatuses.entries
-                  .map(
-                    (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
-                  )
-                  .toList(),
-              onChanged: (v) => setState(() => status = v!),
+          ),
+          QuickSection(
+            label: 'วันที่ตรวจ',
+            child: QuickDateChips(
+              value: date,
+              onChanged: (d) {
+                setState(() => date = d);
+                _touchDraft();
+              },
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                'วันที่ตรวจ: ${ThaiDate.format(date)}',
-              ),
-              trailing: const Icon(Icons.calendar_today),
-              onTap: _pickDate,
-            ),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'รายการตรวจสอบ',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            ..._checklistLabels.entries.map(
-              (entry) => CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(entry.value),
-                value: checks[entry.key],
-                onChanged: (v) =>
-                    setState(() => checks[entry.key] = v ?? false),
-              ),
-            ),
-            TextFormField(
-              controller: notes,
-              decoration: const InputDecoration(
-                labelText: 'รายละเอียด / หมายเหตุ',
-              ),
-              maxLines: 3,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: recommendation,
-              decoration: const InputDecoration(
-                labelText: 'คำแนะนำ / การแก้ไข',
-              ),
-              maxLines: 2,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('ต้องติดตามผล'),
-              value: followUp,
-              onChanged: (v) => setState(() {
-                followUp = v;
-                if (!v) followUpDateError = false;
-              }),
-            ),
-            if (followUp)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  followUpDate == null
-                      ? 'เลือกวันที่ติดตามผล'
-                      : 'ติดตามผล: ${ThaiDate.format(followUpDate!)}',
-                ),
-                trailing: const Icon(Icons.event),
-                onTap: () => _pickDate(follow: true),
-              ),
-            if (followUp && followUpDateError)
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'กรุณาเลือกวันที่ติดตามผลก่อนบันทึก',
-                  style: TextStyle(color: kRed),
-                ),
-              ),
-            Row(
+          ),
+          QuickSection(
+            label: 'เช็กลิสต์ตรวจแปลง',
+            hint: '$passed/${checks.length} ปกติ',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      files = await ImagePicker().pickMultiImage(
-                        imageQuality: 70,
-                        maxWidth: 1200,
-                      );
-                      setState(() {});
-                    },
-                    icon: const Icon(Icons.photo_library),
-                    label: Text(
-                      files.isEmpty
-                          ? 'เลือกจากคลัง'
-                          : 'เลือกแล้ว ${files.length} รูป',
+                for (final entry in _checklistLabels.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: kLine),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              entry.value,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: kInk,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                          _checkToggle(entry.key, true, 'ปกติ'),
+                          const SizedBox(width: 6),
+                          _checkToggle(entry.key, false, 'มีปัญหา'),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final file = await ImagePicker().pickImage(
-                        source: ImageSource.camera,
-                        imageQuality: 70,
-                        maxWidth: 1200,
-                      );
-                      if (file != null) {
-                        files = [...files, file];
-                        setState(() {});
-                      }
-                    },
-                    icon: const Icon(Icons.camera_alt_outlined),
-                    label: const Text('ถ่ายรูป'),
+                if (_checkError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 4),
+                    child: Text(
+                      _checkError!,
+                      style: const TextStyle(
+                        fontSize: 11.6,
+                        color: kRed,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _allNormal,
+                    style: TextButton.styleFrom(
+                      foregroundColor: kGreen800,
+                      backgroundColor: kGreen50,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.done_all_rounded, size: 16),
+                    label: const Text(
+                      'ทุกรายการปกติ',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+          QuickSection(
+            label: 'รายละเอียด / หมายเหตุ',
+            hint: 'ไม่บังคับ',
+            child: TextFormField(
+              controller: notes,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'เช่น ข้าวเริ่มออกรวง น้ำในแปลงเพียงพอ',
+              ),
+            ),
+          ),
+          QuickExpander(
+            title: 'เพิ่มรายละเอียด',
+            subtitle: 'คำแนะนำ · การติดตามผล · รูปภาพ (ไม่บังคับ)',
+            expanded: _showDetails,
+            onToggle: () {
+              setState(() => _showDetails = !_showDetails);
+              _touchDraft();
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: recommendation,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'คำแนะนำ / การแก้ไข',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'ต้องติดตามผล',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: kInk,
+                        ),
+                      ),
+                    ),
+                    Switch(
+                      value: followUp,
+                      activeTrackColor: kGreen700,
+                      onChanged: (v) {
+                        setState(() {
+                          followUp = v;
+                          if (!v) _followUpError = false;
+                        });
+                        _touchDraft();
+                      },
+                    ),
+                  ],
+                ),
+                if (followUp) ...[
+                  const Text(
+                    'ติดตามผลภายใน',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: kText,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final days in const [3, 7, 14])
+                        QuickChipButton(
+                          label: '$days วัน',
+                          selected: presetDays == days,
+                          onTap: () {
+                            final now = DateTime.now();
+                            setState(() {
+                              followUpDate = DateTime(
+                                now.year,
+                                now.month,
+                                now.day + days,
+                              );
+                              _followUpError = false;
+                            });
+                            _touchDraft();
+                          },
+                        ),
+                      QuickChipButton(
+                        label: isCustomDate
+                            ? ThaiDate.format(followUpDate!)
+                            : 'เลือกวันที่',
+                        icon: Icons.event_rounded,
+                        selected: isCustomDate,
+                        onTap: _pickFollowUp,
+                      ),
+                    ],
+                  ),
+                  if (_followUpError)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'เลือกวันติดตามผลก่อนบันทึก',
+                        style: const TextStyle(
+                          fontSize: 11.6,
+                          color: kRed,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 10),
+                const Text(
+                  'รูปภาพ (ไม่บังคับ · แนบได้เมื่อออนไลน์)',
+                  style: TextStyle(
+                    fontSize: 11.4,
+                    fontWeight: FontWeight.w600,
+                    color: kMuted,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await ImagePicker().pickMultiImage(
+                            imageQuality: 70,
+                            maxWidth: 1200,
+                          );
+                          if (picked.isNotEmpty) {
+                            setState(() => files = [...files, ...picked]);
+                          }
+                        },
+                        icon: const Icon(Icons.photo_library, size: 17),
+                        label: Text(
+                          files.isEmpty
+                              ? 'เลือกจากคลัง'
+                              : 'เลือกแล้ว ${files.length} รูป',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final file = await ImagePicker().pickImage(
+                            source: ImageSource.camera,
+                            imageQuality: 70,
+                            maxWidth: 1200,
+                          );
+                          if (file != null) {
+                            setState(() => files = [...files, file]);
+                          }
+                        },
+                        icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                        label: const Text(
+                          'ถ่ายรูป',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('ยกเลิก'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (!formKey.currentState!.validate()) return;
-          if (followUp && followUpDate == null) {
-            setState(() => followUpDateError = true);
-            return;
-          }
-          Navigator.pop(context, {
-            'plotId': plotId,
-            'cycleId': cycleId,
-            'inspectionDate': date.toIso8601String(),
-            'overallStatus': status,
-            'checklist': checks,
-            'notes': notes.text.trim(),
-            'recommendation': recommendation.text.trim(),
-            'followUpRequired': followUp,
-            'followUpDate': followUpDate?.toIso8601String(),
-            '_files': files,
-          });
-        },
-        child: const Text('บันทึก'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class FieldInspectionDetailsDialog extends StatelessWidget {

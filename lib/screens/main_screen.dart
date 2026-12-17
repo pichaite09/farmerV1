@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api_session.dart';
 import '../providers/category_provider.dart';
+import '../providers/active_cycle.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/quick_form.dart';
 import 'dashboard_screen.dart';
 import 'work_screen.dart';
 import 'finance_screen.dart';
@@ -20,77 +22,164 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int index = 0;
+  int _refreshEpoch = 0;
   int get pageIndex => index > 2 ? index - 1 : index;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<CategoryProvider>().load();
+      if (!mounted) return;
+      context.read<CategoryProvider>().load();
+      maybeRead<ActiveCycleController>(context)?.load();
     });
   }
 
   Future<void> _openAdd() async {
+    final active = maybeRead<ActiveCycleController>(context)?.active;
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'เพิ่มข้อมูล',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: kInk,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'บันทึกด่วน',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: kInk,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                  if (active != null)
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: kGreen50,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.agriculture_outlined,
+                              size: 13,
+                              color: kGreen800,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                active.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.3,
+                                  fontWeight: FontWeight.w700,
+                                  color: kGreen800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              const Text(
+                'เลือกรายการที่ต้องการบันทึก — ฟอร์มตั้งรอบและวันที่ให้ก่อนแล้ว',
+                style: TextStyle(fontSize: 12, color: kMuted, height: 1.4),
+              ),
+              const SizedBox(height: 14),
+              GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.5,
+                children: [
+                  _QuickCaptureCard(
+                    icon: Icons.eco_outlined,
+                    bg: kGreenSoft,
+                    fg: kGreen800,
+                    title: 'กิจกรรม',
+                    subtitle: 'ใส่ปุ๋ย · ฉีดยา · เก็บเกี่ยว',
+                    onTap: () => Navigator.pop(sheetContext, 'activity'),
+                  ),
+                  _QuickCaptureCard(
+                    icon: Icons.account_balance_wallet_outlined,
+                    bg: kAmberSoft,
+                    fg: kAmberInk,
+                    title: 'รายรับ–รายจ่าย',
+                    subtitle: 'บันทึกการเงิน',
+                    onTap: () => Navigator.pop(sheetContext, 'finance'),
+                  ),
+                  _QuickCaptureCard(
+                    icon: Icons.local_gas_station_outlined,
+                    bg: kBlueSoft,
+                    fg: kBlue,
+                    title: 'เติมน้ำมัน',
+                    subtitle: 'จำนวนเงิน · เลขไมล์',
+                    onTap: () => Navigator.pop(sheetContext, 'fuel'),
+                  ),
+                  _QuickCaptureCard(
+                    icon: Icons.fact_check_outlined,
+                    bg: kGreenSoft,
+                    fg: kGreen800,
+                    title: 'ตรวจแปลง',
+                    subtitle: 'เช็กลิสต์ 4 ข้อ',
+                    onTap: () => Navigator.pop(sheetContext, 'inspection'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => Navigator.pop(sheetContext, 'task'),
+                  icon: const Icon(Icons.event_note_outlined, size: 17),
+                  label: const Text(
+                    'งาน / นัดหมาย',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
-            ),
-            ListTile(
-              leading: const FarmerSquareIcon(
-                icon: Icons.account_balance_wallet_outlined,
-              ),
-              title: const Text('เพิ่มรายการการเงิน'),
-              onTap: () => Navigator.pop(context, 'finance'),
-            ),
-            ListTile(
-              leading: const FarmerSquareIcon(
-                icon: Icons.local_gas_station_outlined,
-              ),
-              title: const Text('เติมเชื้อเพลิง'),
-              onTap: () => Navigator.pop(context, 'fuel'),
-            ),
-            ListTile(
-              leading: const FarmerSquareIcon(icon: Icons.eco_outlined),
-              title: const Text('เพิ่มกิจกรรม'),
-              onTap: () => Navigator.pop(context, 'activity'),
-            ),
-            ListTile(
-              leading: const FarmerSquareIcon(icon: Icons.event_note_outlined),
-              title: const Text('เพิ่มตารางงาน'),
-              onTap: () => Navigator.pop(context, 'task'),
-            ),
-            ListTile(
-              leading: const FarmerSquareIcon(icon: Icons.fact_check_outlined),
-              title: const Text('เพิ่มการตรวจแปลง'),
-              onTap: () => Navigator.pop(context, 'inspection'),
-            ),
-            const SizedBox(height: 8),
-          ],
+            ],
+          ),
         ),
       ),
     );
     if (!mounted || choice == null) return;
-    if (choice == 'finance') await showNewTransactionDialog(context);
-    if (choice == 'fuel') await showNewFuelDialog(context);
-    if (choice == 'activity') await showNewActivityDialog(context);
-    if (choice == 'task') await showNewTaskDialog(context);
-    if (choice == 'inspection') await showNewFieldInspectionDialog(context);
+    var saved = false;
+    if (choice == 'finance') {
+      saved = await showNewTransactionDialog(context) == true;
+    }
+    if (choice == 'fuel') saved = await showNewFuelDialog(context) == true;
+    if (choice == 'activity')
+      saved = await showNewActivityDialog(context) == true;
+    if (choice == 'task') saved = await showNewTaskDialog(context) == true;
+    if (choice == 'inspection') {
+      saved = await showNewFieldInspectionDialog(context) == true;
+    }
+    if (saved && mounted) {
+      setState(() => _refreshEpoch++);
+    }
   }
 
   final pages = const [
@@ -201,7 +290,16 @@ class _MainScreenState extends State<MainScreen> {
               ],
             ),
           Expanded(
-            child: IndexedStack(index: pageIndex, children: pages),
+            child: IndexedStack(
+              index: pageIndex,
+              children: [
+                for (final p in pages)
+                  KeyedSubtree(
+                    key: ValueKey('${p.runtimeType}-$_refreshEpoch'),
+                    child: p,
+                  ),
+              ],
+            ),
           ),
         ],
       ),
@@ -244,4 +342,75 @@ class _MainScreenState extends State<MainScreen> {
       ),
     );
   }
+}
+
+class _QuickCaptureCard extends StatelessWidget {
+  const _QuickCaptureCard({
+    required this.icon,
+    required this.bg,
+    required this.fg,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color bg, fg;
+  final String title, subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    elevation: 0,
+    color: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: kLine),
+    ),
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FarmerSquareIcon(
+              icon: icon,
+              bg: bg,
+              fg: fg,
+              size: 34,
+              iconSize: 18,
+            ),
+            const Spacer(),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: kInk,
+                height: 1.3,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.8,
+                fontWeight: FontWeight.w500,
+                color: kMuted,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

@@ -5,7 +5,10 @@ import '../utils/thai_date.dart';
 import '../models/api_models.dart';
 import '../widgets/farmer_ui.dart';
 import '../services/api_session.dart';
+import '../services/offline_queue.dart' show OfflineQueuedException;
+import '../services/quick_draft.dart';
 import '../providers/category_provider.dart';
+import '../widgets/quick_form.dart';
 
 String _fd(DateTime d) => d.toIso8601String().split('T').first;
 final _fuelNum = NumberFormat('#,##0.##', 'en');
@@ -13,6 +16,7 @@ String _fm(dynamic v) {
   final n = v is num ? v : num.tryParse('${v ?? ''}');
   return n == null ? '${v ?? 0}' : _fuelNum.format(n);
 }
+
 Future<bool> _fc(BuildContext c, String m) => showDialog<bool>(
   context: c,
   builder: (x) => AlertDialog(
@@ -40,10 +44,11 @@ Future<bool?> showNewFuelDialog(BuildContext context) async {
     ).showSnackBar(const SnackBar(content: Text('กรุณาเพิ่มยานพาหนะก่อน')));
     return false;
   }
-  return showDialog<bool>(
-    context: context,
-    builder: (_) => _FuelDialog(vehicles: vehicles),
+  final res = await showQuickPage<bool>(
+    context,
+    _FuelDialog(vehicles: vehicles),
   );
+  return res ?? false;
 }
 
 class FuelManagementScreen extends StatelessWidget {
@@ -340,9 +345,9 @@ class _FuelState extends State<FuelRecordsListTab> {
       ).showSnackBar(const SnackBar(content: Text('กรุณาเพิ่มยานพาหนะก่อน')));
       return;
     }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => _FuelDialog(record: r, vehicles: vs),
+    final ok = await showQuickPage<bool>(
+      context,
+      _FuelDialog(record: r, vehicles: vs),
     );
     if (ok == true) _refresh();
   }
@@ -457,125 +462,387 @@ class _FuelDialog extends StatefulWidget {
 }
 
 class _FuelDialogState extends State<_FuelDialog> {
-  late TextEditingController amount, details;
+  static const _draftKey = 'fuel';
+  late TextEditingController amount, details, odometer;
+  late final DraftWriter _draft;
   late DateTime date;
   String? vehicle;
   String fuel = 'ดีเซล';
   bool saving = false;
+  bool _showDetails = false;
+  bool _draftRestored = false;
+  bool _savedAny = false;
+  String? _amountError, _odoError;
+  List<FuelRecord> _records = const [];
+  double? _prevOdo;
+  DateTime? _prevDate;
   final fuels = ['เบนซิน', 'ดีเซล', 'อื่นๆ'];
+
   @override
   void initState() {
     super.initState();
     final r = widget.record;
+    _showDetails = (r?.details ?? '').trim().isNotEmpty;
     amount = TextEditingController(text: r?.amount.toString() ?? '');
     details = TextEditingController(text: r?.details ?? '');
+    odometer = TextEditingController(
+      text: r?.odometer == null ? '' : _fuelNum.format(r!.odometer),
+    );
     date = r?.date ?? DateTime.now();
     vehicle = widget.vehicles.any((v) => v.id == r?.vehicleId)
         ? r!.vehicleId
         : widget.vehicles.first.id;
     if (r != null && fuels.contains(r.fuelType)) fuel = r.fuelType;
+    _draft = DraftWriter(_draftKey);
+    if (r == null) {
+      amount.addListener(_touchDraft);
+      details.addListener(_touchDraft);
+      odometer.addListener(_touchDraft);
+      _restoreDraft();
+    }
+    _loadPrevious();
+  }
+
+  Future<void> _loadPrevious() async {
+    try {
+      final all = await context.read<ApiSession>().api.fuelRecords();
+      if (!mounted) return;
+      _records = all;
+      _updatePrev();
+    } catch (_) {}
+  }
+
+  void _updatePrev() {
+    final prev =
+        _records
+            .where(
+              (r) =>
+                  r.vehicleId == vehicle &&
+                  r.odometer != null &&
+                  r.id != widget.record?.id,
+            )
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+    if (!mounted) return;
+    setState(() {
+      _prevOdo = prev.firstOrNull?.odometer;
+      _prevDate = prev.firstOrNull?.date;
+    });
+  }
+
+  Future<void> _restoreDraft() async {
+    final d = await QuickDraft.load(_draftKey);
+    if (!mounted) return;
+    if (d != null) {
+      final savedVehicle = d['vehicleId'];
+      if (savedVehicle is String &&
+          widget.vehicles.any((v) => v.id == savedVehicle)) {
+        vehicle = savedVehicle;
+      }
+      if (d['fuel'] is String && fuels.contains(d['fuel'])) {
+        fuel = d['fuel'] as String;
+      }
+      amount.text = (d['amount'] as String?) ?? '';
+      odometer.text = (d['odometer'] as String?) ?? '';
+      details.text = (d['details'] as String?) ?? '';
+      date = DateTime.tryParse((d['date'] as String?) ?? '') ?? date;
+      _showDetails = d['showDetails'] == true || _showDetails;
+      _draftRestored = true;
+      _updatePrev();
+    }
+    _draft.enabled = true;
   }
 
   @override
   void dispose() {
+    if (widget.record == null) {
+      amount.removeListener(_touchDraft);
+      details.removeListener(_touchDraft);
+      odometer.removeListener(_touchDraft);
+      _draft.dispose();
+    }
     amount.dispose();
     details.dispose();
+    odometer.dispose();
     super.dispose();
   }
 
-  Future<void> save() async {
-    if (vehicle == null || double.tryParse(amount.text) == null) return;
+  Map<String, dynamic> _draftMap() => {
+    'vehicleId': vehicle,
+    'fuel': fuel,
+    'amount': amount.text,
+    'odometer': odometer.text,
+    'details': details.text,
+    'date': date.toIso8601String(),
+    'showDetails': _showDetails,
+  };
+
+  void _touchDraft() => _draft.schedule(_draftMap);
+
+  Future<void> _pickVehicle() async {
+    if (widget.vehicles.length < 2) return;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final x in widget.vehicles)
+              ListTile(
+                leading: const FarmerSquareIcon(
+                  icon: Icons.agriculture_outlined,
+                ),
+                title: Text(x.name),
+                subtitle: x.category.trim().isEmpty ? null : Text(x.category),
+                trailing: x.id == vehicle
+                    ? const Icon(Icons.check_circle_rounded, color: kGreen800)
+                    : null,
+                onTap: () => Navigator.pop(sheet, x.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (v != null) {
+      setState(() => vehicle = v);
+      _updatePrev();
+      _touchDraft();
+    }
+  }
+
+  Future<void> _resetForm({bool removeDraft = true}) async {
+    if (removeDraft) await _draft.clear();
+    _draft.reset();
+    _draft.enabled = widget.record == null;
+    if (!mounted) return;
+    setState(() {
+      amount.clear();
+      odometer.clear();
+      details.clear();
+      _amountError = null;
+      _odoError = null;
+      _draftRestored = false;
+      _showDetails = false;
+      date = DateTime.now();
+    });
+  }
+
+  Future<void> _save() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final n = double.tryParse(amount.text.trim());
+    final odoText = odometer.text.trim().replaceAll(',', '');
+    final odo = odoText.isEmpty ? null : double.tryParse(odoText);
+    setState(() {
+      _amountError = (n == null || n <= 0) ? 'กรอกจำนวนเงินมากกว่า 0' : null;
+      _odoError = (odoText.isNotEmpty && (odo == null || odo < 0))
+          ? 'เลขไมล์ต้องเป็นตัวเลขไม่ติดลบ'
+          : null;
+    });
+    if (vehicle == null || _amountError != null || _odoError != null) return;
     setState(() => saving = true);
     final b = {
       'vehicleId': vehicle,
       'date': _fd(date),
       'fuelType': fuel,
-      'amount': double.parse(amount.text),
+      'amount': n,
       'details': details.text.trim().isEmpty ? null : details.text.trim(),
+      'odometer': odo,
     };
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final a = context.read<ApiSession>().api;
-      if (widget.record == null)
+      if (widget.record == null) {
         await a.createFuelRecord(b);
-      else
+      } else {
         await a.updateFuelRecord(widget.record!.id, b);
-      if (mounted) Navigator.pop(context, true);
+      }
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      setState(() => saving = false);
+      final vName = widget.vehicles
+          .where((v) => v.id == vehicle)
+          .firstOrNull
+          ?.name;
+      final action = await showQuickSavedSheet(
+        context,
+        title: widget.record == null
+            ? 'บันทึกการเติมน้ำมันแล้ว'
+            : 'อัปเดตบันทึกแล้ว',
+        subtitle:
+            '${vName ?? ''} • ${_fuelNum.format(n)} บาท${odo == null ? '' : ' • ${_fuelNum.format(odo)} กม.'}\n$fuel • ${ThaiDate.format(date)}',
+        canContinue: widget.record == null,
+      );
+      if (!mounted) return;
+      if (action == QuickSavedAction.again && widget.record == null) {
+        await _resetForm(removeDraft: false);
+      } else {
+        Navigator.pop(context, true);
+      }
+    } on OfflineQueuedException {
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'ออฟไลน์: บันทึกการเติมน้ำมันเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์',
+          ),
+        ),
+      );
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      if (mounted) {
+        setState(() => saving = false);
+        messenger.showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      }
+      return;
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted && saving) setState(() => saving = false);
     }
   }
 
   @override
-  Widget build(BuildContext c) => AlertDialog(
-    title: Text(
-      widget.record == null ? 'เพิ่มบันทึกการเติมน้ำมัน' : 'แก้ไขบันทึก',
-    ),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext c) {
+    final v = widget.vehicles.where((x) => x.id == vehicle).firstOrNull;
+    final odoText = odometer.text.trim().replaceAll(',', '');
+    final odoVal = double.tryParse(odoText);
+    final lowerThanPrev =
+        _prevOdo != null && odoVal != null && odoVal < _prevOdo!;
+    final prevHint = _prevOdo == null
+        ? 'ยังไม่มีเลขไมล์เดิมของรถคันนี้'
+        : 'ครั้งก่อน ${_fuelNum.format(_prevOdo)} กม.${_prevDate == null ? '' : ' (${ThaiDate.format(_prevDate!)})'}';
+    final isEdit = widget.record != null;
+    return PopScope(
+      canPop: !_savedAny,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) Navigator.pop(c, true);
+      },
+      child: QuickFormFrame(
+        title: isEdit ? 'แก้ไขบันทึกการเติมน้ำมัน' : 'บันทึกการเติมน้ำมัน',
+        contextIcon: Icons.local_gas_station_outlined,
+        contextLabel: 'ยานพาหนะ',
+        contextValue: v?.name ?? 'เลือกรถ',
+        onContextTap: _pickVehicle,
+        submitLabel: isEdit ? 'บันทึกการแก้ไข' : 'บันทึกการเติมน้ำมัน',
+        footerCaption: isEdit
+            ? null
+            : 'ระบบสร้างรายการค่าเชื้อเพลิงในบัญชีให้อัตโนมัติ',
+        saving: saving,
+        onSubmit: _save,
+        onBack: () => Navigator.pop(c, _savedAny ? true : null),
         children: [
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: vehicle,
-            decoration: const InputDecoration(labelText: 'เลือกยานพาหนะ'),
-            items: widget.vehicles
-                .map((v) => DropdownMenuItem(value: v.id, child: Text(v.name)))
-                .toList(),
-            onChanged: (x) => setState(() => vehicle = x),
+          if (_draftRestored) QuickDraftBanner(onClear: () => _resetForm()),
+          if (widget.vehicles.length > 1)
+            QuickSection(
+              label: 'ยานพาหนะ',
+              child: QuickChips(
+                options: widget.vehicles.map((x) => x.name).toList(),
+                value: v?.name,
+                onChanged: (name) {
+                  final pick = widget.vehicles
+                      .where((x) => x.name == name)
+                      .firstOrNull;
+                  if (pick == null) return;
+                  setState(() => vehicle = pick.id);
+                  _updatePrev();
+                  _touchDraft();
+                },
+              ),
+            ),
+          QuickSection(
+            label: 'ชนิดน้ำมัน',
+            child: QuickChips(
+              options: fuels,
+              value: fuel,
+              onChanged: (x) {
+                setState(() => fuel = x);
+                _touchDraft();
+              },
+            ),
           ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: fuel,
-            decoration: const InputDecoration(labelText: 'ชนิดน้ำมัน'),
-            items: fuels
-                .map((x) => DropdownMenuItem(value: x, child: Text(x)))
-                .toList(),
-            onChanged: (x) => setState(() => fuel = x!),
+          QuickSection(
+            label: 'จำนวนเงิน',
+            child: QuickAmountField(
+              controller: amount,
+              errorText: _amountError,
+              label: 'จำนวนเงิน (บาท)',
+            ),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: amount,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'จำนวนเงิน (บาท)'),
+          QuickSection(
+            label: 'เลขไมล์',
+            hint: 'ไม่บังคับ',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: odometer,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'เลขไมล์บนหน้าปัด',
+                    hintText: _prevOdo == null
+                        ? 'เช่น 12500'
+                        : 'มากกว่า ${_fuelNum.format(_prevOdo)}',
+                    suffixText: 'กม.',
+                    errorText: _odoError,
+                  ),
+                  onChanged: (_) {
+                    setState(() => _odoError = null);
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, left: 2),
+                  child: Text(
+                    lowerThanPrev
+                        ? 'น้อยกว่าครั้งก่อน (${_fuelNum.format(_prevOdo)} กม.) — ตรวจอีกครั้ง'
+                        : prevHint,
+                    style: TextStyle(
+                      fontSize: 11.3,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                      color: lowerThanPrev ? kAmber : kMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: details,
-            decoration: const InputDecoration(labelText: 'รายละเอียด'),
+          QuickSection(
+            label: 'วันที่เติม',
+            child: QuickDateChips(
+              value: date,
+              onChanged: (d) {
+                setState(() => date = d);
+                _touchDraft();
+              },
+            ),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text('วันที่: ${ThaiDate.format(date)}'),
-            trailing: const Icon(Icons.calendar_today),
-            onTap: () async {
-              final x = await showDatePicker(
-                context: c,
-                initialDate: date,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-              );
-              if (x != null) setState(() => date = x);
+          QuickExpander(
+            title: 'เพิ่มรายละเอียด',
+            subtitle: details.text.trim().isEmpty
+                ? 'หมายเหตุ · สถานที่เติม (ไม่บังคับ)'
+                : details.text.trim(),
+            expanded: _showDetails,
+            onToggle: () {
+              setState(() => _showDetails = !_showDetails);
+              _touchDraft();
             },
+            child: TextFormField(
+              controller: details,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'รายละเอียด',
+                hintText: 'เช่น เติมเต็มถัง ที่ปั๊มหน้าโรงเรียน',
+              ),
+            ),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(c),
-        child: const Text('ยกเลิก'),
-      ),
-      FilledButton(
-        onPressed: saving ? null : save,
-        child: const Text('บันทึก'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class FuelSummaryTab extends StatefulWidget {

@@ -6,6 +6,8 @@ import '../services/api_session.dart';
 import '../widgets/farmer_ui.dart';
 import '../services/offline_queue.dart';
 import '../utils/thai_date.dart';
+import '../providers/active_cycle.dart';
+import '../widgets/quick_form.dart';
 
 String _sd(DateTime d) => ThaiDate.toIsoDate(d);
 Future<bool> _sc(BuildContext c, String n) => showDialog<bool>(
@@ -35,9 +37,16 @@ Future<bool?> showNewTaskDialog(BuildContext context) async {
     );
     return false;
   }
+  final activeId = maybeRead<ActiveCycleController>(context)?.active?.id;
+  final ordered = activeId == null
+      ? cycles
+      : [
+          ...cycles.where((c) => c.id == activeId),
+          ...cycles.where((c) => c.id != activeId),
+        ];
   return showDialog<bool>(
     context: context,
-    builder: (_) => TaskDialog(cycles: cycles),
+    builder: (_) => TaskDialog(cycles: ordered),
   );
 }
 

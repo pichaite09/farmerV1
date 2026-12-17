@@ -7,8 +7,16 @@ import '../services/api_session.dart';
 import '../widgets/farmer_ui.dart';
 import '../widgets/attachment_thumbnail.dart';
 import '../providers/category_provider.dart';
+import '../providers/active_cycle.dart';
+import '../services/offline_queue.dart' show OfflineQueuedException;
+import '../services/quick_draft.dart';
+import '../widgets/quick_form.dart';
 
-Future<bool?> showNewActivityDialog(BuildContext context) async {
+Future<bool?> showNewActivityDialog(
+  BuildContext context, {
+  String? initialCycleId,
+  String? prefillDescription,
+}) async {
   final api = context.read<ApiSession>().api;
   final cycles = await api.cycles();
   if (!context.mounted) return false;
@@ -18,13 +26,17 @@ Future<bool?> showNewActivityDialog(BuildContext context) async {
     ).showSnackBar(const SnackBar(content: Text('กรุณาสร้างรอบการผลิตก่อน')));
     return false;
   }
-  final result = await showDialog<Map<String, dynamic>>(
-    context: context,
-    builder: (_) => ActivityFormDialog(cycles: cycles),
+  final activeId =
+      initialCycleId ?? maybeRead<ActiveCycleController>(context)?.active?.id;
+  final res = await showQuickPage<bool>(
+    context,
+    ActivityFormDialog(
+      cycles: cycles,
+      initialCycleId: activeId,
+      prefillDescription: prefillDescription,
+    ),
   );
-  if (result == null || !context.mounted) return false;
-  await api.createActivity(result);
-  return true;
+  return res ?? false;
 }
 
 class ActivitiesScreen extends StatefulWidget {
@@ -55,21 +67,16 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
       _msg('กรุณาสร้างรอบการผลิตก่อน');
       return;
     }
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (_) => ActivityFormDialog(activity: activity, cycles: cycles),
+    final activeId = maybeRead<ActiveCycleController>(context)?.active?.id;
+    final ok = await showQuickPage<bool>(
+      context,
+      ActivityFormDialog(
+        activity: activity,
+        cycles: cycles,
+        initialCycleId: activeId,
+      ),
     );
-    if (result == null || !mounted) return;
-    try {
-      final api = context.read<ApiSession>().api;
-      if (activity == null)
-        await api.createActivity(result);
-      else
-        await api.updateActivity(activity.id, result);
-      _reload();
-    } catch (e) {
-      _msg(e.toString());
-    }
+    if (ok == true && mounted) _reload();
   }
 
   Future<void> _delete(Activity x) async {
@@ -233,134 +240,333 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
 class ActivityFormDialog extends StatefulWidget {
   final Activity? activity;
   final List<ProductionCycle> cycles;
-  const ActivityFormDialog({this.activity, required this.cycles});
+  final String? initialCycleId;
+  final String? prefillDescription;
+  const ActivityFormDialog({
+    super.key,
+    this.activity,
+    required this.cycles,
+    this.initialCycleId,
+    this.prefillDescription,
+  });
   @override
   State<ActivityFormDialog> createState() => ActivityFormDialogState();
 }
 
 class ActivityFormDialogState extends State<ActivityFormDialog> {
-  final key = GlobalKey<FormState>();
-  late final TextEditingController type, description;
+  static const _draftKey = 'activity';
+  late final TextEditingController description;
+  late final DraftWriter _draft;
+  String? _type;
   String? cycleId;
   late DateTime date;
   bool harvest = false;
+  bool _showDetails = false;
+  bool _draftRestored = false;
+  bool saving = false;
+  bool _savedAny = false;
+  String? _typeError;
+
   @override
   void initState() {
     super.initState();
     final x = widget.activity;
-    type = TextEditingController(text: x?.type);
-    description = TextEditingController(text: x?.description);
-    cycleId =
-        x?.cycleId ?? (widget.cycles.isEmpty ? null : widget.cycles.first.id);
+    _type = x?.type;
+    description = TextEditingController(
+      text: x?.description ?? widget.prefillDescription ?? '',
+    );
+    _showDetails = description.text.trim().isNotEmpty;
+    final preferred = x?.cycleId ?? widget.initialCycleId;
+    if (preferred != null && widget.cycles.any((c) => c.id == preferred)) {
+      cycleId = preferred;
+    } else if (widget.cycles.isNotEmpty) {
+      cycleId =
+          widget.cycles.where((c) => c.status == 'active').firstOrNull?.id ??
+          widget.cycles.first.id;
+    }
     date = x?.date ?? DateTime.now();
+    _draft = DraftWriter(_draftKey);
+    if (x == null) {
+      description.addListener(_touchDraft);
+      _restoreDraft();
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    final d = await QuickDraft.load(_draftKey);
+    if (!mounted) return;
+    if (d != null) {
+      final savedCycle = d['cycleId'] as String?;
+      setState(() {
+        if (d['type'] is String) _type = d['type'] as String;
+        description.text = (d['description'] as String?) ?? '';
+        if (savedCycle != null &&
+            widget.cycles.any((c) => c.id == savedCycle)) {
+          cycleId = savedCycle;
+        }
+        date = DateTime.tryParse((d['date'] as String?) ?? '') ?? date;
+        harvest = d['harvest'] == true;
+        _showDetails = d['showDetails'] == true || _showDetails;
+      });
+      _draftRestored = true;
+    }
+    _draft.enabled = true;
   }
 
   @override
   void dispose() {
-    type.dispose();
+    if (widget.activity == null) {
+      description.removeListener(_touchDraft);
+      _draft.dispose();
+    }
     description.dispose();
     super.dispose();
   }
 
-  Future<void> pick() async {
-    final x = await showDatePicker(
-      context: context,
-      initialDate: date,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+  Map<String, dynamic> _draftMap() => {
+    'type': _type,
+    'description': description.text,
+    'cycleId': cycleId,
+    'date': date.toIso8601String(),
+    'harvest': harvest,
+    'showDetails': _showDetails,
+  };
+
+  void _touchDraft() => _draft.schedule(_draftMap);
+
+  Future<void> _pickCycle() async {
+    final v = await pickCycleId(
+      context,
+      cycles: widget.cycles,
+      selectedId: cycleId,
     );
-    if (x != null) setState(() => date = x);
+    if (v == null || v.isEmpty) return;
+    setState(() => cycleId = v);
+    _touchDraft();
+  }
+
+  Future<void> _resetForm({bool removeDraft = true}) async {
+    if (removeDraft) await _draft.clear();
+    _draft.reset();
+    _draft.enabled = widget.activity == null;
+    if (!mounted) return;
+    setState(() {
+      _type = null;
+      description.clear();
+      harvest = false;
+      _showDetails = false;
+      date = DateTime.now();
+      _typeError = null;
+      _draftRestored = false;
+    });
+  }
+
+  Future<void> _submit() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final type = _type;
+    if (type == null || type.isEmpty) {
+      setState(() => _typeError = 'เลือกประเภทกิจกรรมก่อนบันทึก');
+      return;
+    }
+    if (cycleId == null) return;
+    final payload = <String, dynamic>{
+      'cycleId': cycleId,
+      'type': type,
+      'description': description.text.trim(),
+      'date': ThaiDate.toIsoDate(date),
+      'completeCycle': harvest,
+    };
+    setState(() {
+      saving = true;
+      _typeError = null;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final api = context.read<ApiSession>().api;
+      if (widget.activity == null) {
+        await api.createActivity(payload);
+      } else {
+        await api.updateActivity(widget.activity!.id, payload);
+      }
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      setState(() => saving = false);
+      final cyc = widget.cycles.where((c) => c.id == cycleId).firstOrNull;
+      final action = await showQuickSavedSheet(
+        context,
+        title: widget.activity == null
+            ? 'บันทึกกิจกรรมแล้ว'
+            : 'อัปเดตกิจกรรมแล้ว',
+        subtitle:
+            '${cyc == null ? '' : '${cyc.plotName} • ${cyc.name}\n'}$type • ${ThaiDate.format(date)}',
+        canContinue: widget.activity == null,
+      );
+      if (!mounted) return;
+      if (action == QuickSavedAction.again && widget.activity == null) {
+        await _resetForm(removeDraft: false);
+      } else {
+        Navigator.pop(context, true);
+      }
+    } on OfflineQueuedException {
+      await _draft.clear();
+      _savedAny = true;
+      if (!mounted) return;
+      Navigator.pop(context, true);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'ออฟไลน์: บันทึกกิจกรรมเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => saving = false);
+        messenger.showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      }
+      return;
+    } finally {
+      if (mounted && saving) setState(() => saving = false);
+    }
   }
 
   @override
-  Widget build(BuildContext c) => AlertDialog(
-    title: Text(widget.activity == null ? 'เพิ่มกิจกรรม' : 'แก้ไขกิจกรรม'),
-    content: Form(
-      key: key,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: cycleId,
-              decoration: const InputDecoration(labelText: 'เลือกรอบการผลิต'),
-              items: widget.cycles
-                  .map(
-                    (x) => DropdownMenuItem(
-                      value: x.id,
-                      child: Text('${x.plotName} • ${x.name}'),
-                    ),
+  Widget build(BuildContext c) {
+    final cats = c.watch<CategoryProvider>().activityCategories;
+    final options = [...cats];
+    if (_type != null && _type!.isNotEmpty && !options.contains(_type)) {
+      options.add(_type!);
+    }
+    final cyc = widget.cycles.where((x) => x.id == cycleId).firstOrNull;
+    final cycLabel = cyc == null
+        ? 'เลือกรอบการผลิต'
+        : '${cyc.plotName} • ${cyc.name}';
+    return PopScope(
+      canPop: !_savedAny,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) Navigator.pop(c, true);
+      },
+      child: QuickFormFrame(
+        title: widget.activity == null ? 'บันทึกกิจกรรม' : 'แก้ไขกิจกรรม',
+        contextIcon: Icons.agriculture_outlined,
+        contextLabel: 'รอบการผลิต',
+        contextValue: cycLabel,
+        contextAccent: cyc == null,
+        onContextTap: _pickCycle,
+        submitLabel: widget.activity == null
+            ? 'บันทึกกิจกรรม'
+            : 'บันทึกการแก้ไข',
+        footerCaption: widget.activity == null
+            ? 'แนบรูปได้หลังบันทึก · ถ้าออฟไลน์จะเก็บเข้าคิวให้'
+            : null,
+        saving: saving,
+        onSubmit: _submit,
+        onBack: () => Navigator.pop(c, _savedAny ? true : null),
+        children: [
+          if (_draftRestored) QuickDraftBanner(onClear: () => _resetForm()),
+          QuickSection(
+            label: 'ประเภทกิจกรรม',
+            hint: 'เลือก 1 อย่าง',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (options.isEmpty)
+                  const Text(
+                    'ยังไม่มีหมวดกิจกรรมในระบบ',
+                    style: TextStyle(fontSize: 12.5, color: kMuted),
                   )
-                  .toList(),
-              onChanged: (v) => setState(() => cycleId = v),
-              validator: (v) => v == null ? 'กรุณาเลือกรอบการผลิต' : null,
+                else
+                  QuickChips(
+                    options: options,
+                    value: _type,
+                    onChanged: (v) {
+                      setState(() {
+                        _type = v;
+                        _typeError = null;
+                      });
+                      _touchDraft();
+                    },
+                  ),
+                if (_typeError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _typeError!,
+                      style: const TextStyle(
+                        fontSize: 11.6,
+                        color: kRed,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Builder(
-              builder: (context) {
-                final values = context
-                    .watch<CategoryProvider>()
-                    .activityCategories;
-                return DropdownButtonFormField<String>(
-                  value: values.contains(type.text) ? type.text : null,
-                  decoration: const InputDecoration(labelText: 'ประเภทกิจกรรม'),
-                  items: values
-                      .map((x) => DropdownMenuItem(value: x, child: Text(x)))
-                      .toList(),
-                  onChanged: (v) => setState(() => type.text = v ?? ''),
-                  validator: (v) =>
-                      v == null || v.isEmpty ? 'กรุณาเลือกประเภทกิจกรรม' : null,
-                );
+          ),
+          QuickSection(
+            label: 'วันที่ทำกิจกรรม',
+            child: QuickDateChips(
+              value: date,
+              onChanged: (d) {
+                setState(() => date = d);
+                _touchDraft();
               },
             ),
-            const SizedBox(height: 12),
-            TextFormField(
+          ),
+          QuickExpander(
+            title: 'เพิ่มรายละเอียด',
+            subtitle: description.text.trim().isEmpty
+                ? 'คำอธิบาย · บันทึกเพิ่มเติม (ไม่บังคับ)'
+                : description.text.trim(),
+            expanded: _showDetails,
+            onToggle: () {
+              setState(() => _showDetails = !_showDetails);
+              _touchDraft();
+            },
+            child: TextFormField(
               controller: description,
-              decoration: const InputDecoration(labelText: 'คำอธิบาย'),
               maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'คำอธิบาย',
+                hintText: 'เช่น ใส่ปุ๋ยสูตร 46-0-0 อัตรา 25 กก./ไร่',
+              ),
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('วันที่: ${ThaiDate.format(date)}'),
-              trailing: const Icon(Icons.calendar_today),
-              onTap: pick,
+          ),
+          Material(
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: kLine),
             ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('กิจกรรมนี้คือการเก็บเกี่ยวและปิดรอบผลิต'),
+            clipBehavior: Clip.antiAlias,
+            child: CheckboxListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              activeColor: kGreen700,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: const Text(
+                'กิจกรรมนี้คือการเก็บเกี่ยวและปิดรอบผลิต',
+                style: TextStyle(
+                  fontSize: 12.8,
+                  fontWeight: FontWeight.w700,
+                  color: kInk,
+                  height: 1.35,
+                ),
+              ),
               subtitle: const Text(
                 'เมื่อบันทึก ระบบจะเปลี่ยนสถานะรอบผลิตเป็นเก็บเกี่ยวเรียบร้อย',
+                style: TextStyle(fontSize: 11.2, color: kMuted, height: 1.4),
               ),
               value: harvest,
-              onChanged: (v) => setState(() => harvest = v ?? false),
+              onChanged: (v) {
+                setState(() => harvest = v ?? false);
+                _touchDraft();
+              },
             ),
-            const Text(
-              'แนบรูปภาพได้หลังบันทึกกิจกรรม (ออนไลน์เท่านั้น)',
-              style: TextStyle(fontSize: 12, color: kMuted),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(c),
-        child: const Text('ยกเลิก'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (key.currentState!.validate())
-            Navigator.pop(c, {
-              'cycleId': cycleId,
-              'type': type.text.trim(),
-              'description': description.text.trim(),
-              'date': date.toIso8601String(),
-              'completeCycle': harvest,
-            });
-        },
-        child: const Text('บันทึก'),
-      ),
-    ],
-  );
+    );
+  }
 }

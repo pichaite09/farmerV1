@@ -8,6 +8,7 @@ import 'activities_screen.dart';
 import 'schedule_screen.dart';
 import '../widgets/farmer_ui.dart';
 import '../widgets/production_cycle_summary.dart';
+import '../widgets/quick_form.dart';
 
 String _taskStatusLabel(String status) => switch (status) {
   'pending' => 'รอดำเนินการ',
@@ -134,24 +135,12 @@ class _CycleActivitiesDialogState extends State<CycleActivitiesDialog> {
   }
 
   Future<void> _add() async {
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (_) => ActivityFormDialog(cycles: [widget.cycle]),
+    final ok = await showQuickPage<bool>(
+      context,
+      ActivityFormDialog(cycles: [widget.cycle]),
     );
-    if (result == null || !mounted) return;
-    try {
-      await context.read<ApiSession>().api.createActivity({
-        ...result,
-        'cycleId': widget.cycle.id,
-      });
-      setState(_load);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('เพิ่มกิจกรรมไม่สำเร็จ: $e')));
-      }
-    }
+    if (ok != true || !mounted) return;
+    setState(_load);
   }
 
   Future<void> _addTask() async {

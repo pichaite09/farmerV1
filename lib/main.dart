@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'services/api_session.dart';
 import 'providers/category_provider.dart';
+import 'providers/active_cycle.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
 import 'screens/admin_screen.dart';
@@ -41,6 +42,12 @@ void main() async {
           create: (context) => CategoryProvider(context.read<ApiSession>()),
           update: (_, session, provider) =>
               provider ?? CategoryProvider(session),
+        ),
+        ChangeNotifierProxyProvider<ApiSession, ActiveCycleController>(
+          create: (context) =>
+              ActiveCycleController(context.read<ApiSession>()),
+          update: (_, session, provider) =>
+              provider ?? ActiveCycleController(session),
         ),
       ],
       child: const FarmerApp(),
@@ -236,9 +243,7 @@ class FarmerApp extends StatelessWidget {
         behavior: SnackBarBehavior.floating,
         backgroundColor: kGreen900,
         contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: kGreen700,
@@ -254,11 +259,7 @@ class FarmerApp extends StatelessWidget {
           color: kInk,
           height: 1.35,
         ),
-        subtitleTextStyle: TextStyle(
-          fontSize: 12,
-          color: kMuted,
-          height: 1.45,
-        ),
+        subtitleTextStyle: TextStyle(fontSize: 12, color: kMuted, height: 1.45),
         contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(14)),

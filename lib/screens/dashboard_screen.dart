@@ -9,6 +9,7 @@ import '../services/offline_queue.dart';
 import '../utils/thai_date.dart';
 import '../widgets/farmer_ui.dart';
 import 'finance_screen.dart';
+import 'activities_screen.dart';
 import 'notification_screen.dart';
 import 'settings_screen.dart';
 import 'work_screen.dart';
@@ -41,7 +42,8 @@ DateTime _today() {
   return DateTime(n.year, n.month, n.day);
 }
 
-String _shortDate(DateTime d) => '${DateFormat('d MMM', 'th').format(d)} ${d.year + 543}';
+String _shortDate(DateTime d) =>
+    '${DateFormat('d MMM', 'th').format(d)} ${d.year + 543}';
 
 String _timeAgo(DateTime t) {
   final diff = DateTime.now().difference(t);
@@ -145,9 +147,9 @@ class _DashboardState extends State<DashboardScreen> {
   }
 
   Future<void> _openNotifications() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const NotificationScreen()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const NotificationScreen()));
     if (mounted) _reloadData();
   }
 
@@ -289,9 +291,7 @@ class _DashboardState extends State<DashboardScreen> {
                   if (value == 'sync') session.syncOfflineQueue();
                   if (value == 'settings') {
                     Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const SettingsScreen(),
-                      ),
+                      MaterialPageRoute(builder: (_) => const SettingsScreen()),
                     );
                   }
                   if (value == 'logout') session.logout();
@@ -302,7 +302,10 @@ class _DashboardState extends State<DashboardScreen> {
                       value: 'sync',
                       child: Text('ซิงค์รายการค้าง'),
                     ),
-                  const PopupMenuItem(value: 'settings', child: Text('ตั้งค่า')),
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: Text('ตั้งค่า'),
+                  ),
                   const PopupMenuItem(
                     value: 'logout',
                     child: Text('ออกจากระบบ'),
@@ -339,11 +342,7 @@ class _DashboardState extends State<DashboardScreen> {
   }
 
   // -------------------------------------------------------------- to-do
-  Widget _todoCard(
-    BuildContext context,
-    _HomeData data,
-    ApiSession session,
-  ) {
+  Widget _todoCard(BuildContext context, _HomeData data, ApiSession session) {
     final today = _today();
     final tasks =
         List<Map<String, dynamic>>.from(data.d['recentTasks'] ?? const [])
@@ -526,7 +525,10 @@ class _DashboardState extends State<DashboardScreen> {
     }
 
     children.add(
-      const Padding(padding: EdgeInsets.only(top: 4), child: Divider(height: 1)),
+      const Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: Divider(height: 1),
+      ),
     );
     children.add(
       Center(
@@ -611,7 +613,10 @@ class _DashboardState extends State<DashboardScreen> {
       pill = due == null ? 'ไม่มีกำหนด' : _shortDate(due);
     }
     final plot = _clean(t['plotName']);
-    final meta = [if (plot.isNotEmpty) plot, if (due != null) 'กำหนด ${_shortDate(due)}'].join(' · ');
+    final meta = [
+      if (plot.isNotEmpty) plot,
+      if (due != null) 'กำหนด ${_shortDate(due)}',
+    ].join(' · ');
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () => _completeDashboardTask(t),
@@ -961,11 +966,7 @@ class _DashboardState extends State<DashboardScreen> {
           note,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 10.5,
-            color: kSubtle,
-            height: 1.35,
-          ),
+          style: const TextStyle(fontSize: 10.5, color: kSubtle, height: 1.35),
         ),
       ],
     ),
@@ -975,7 +976,8 @@ class _DashboardState extends State<DashboardScreen> {
   Widget _financeCard(Map<String, dynamic> d) {
     final now = DateTime.now();
     final from = DateTime(now.year, now.month, 1);
-    final period = '${from.day}–${now.day} ${DateFormat('MMM', 'th').format(now)} ${now.year + 543}';
+    final period =
+        '${from.day}–${now.day} ${DateFormat('MMM', 'th').format(now)} ${now.year + 543}';
     final cats = List<Map<String, dynamic>>.from(
       d['expenseByCategory'] ?? const [],
     );
@@ -1005,7 +1007,11 @@ class _DashboardState extends State<DashboardScreen> {
                     SizedBox(height: 1),
                     Text(
                       'สรุปรายรับและรายจ่ายของฟาร์ม',
-                      style: TextStyle(fontSize: 11.5, color: kMuted, height: 1.4),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: kMuted,
+                        height: 1.4,
+                      ),
                     ),
                   ],
                 ),
@@ -1092,7 +1098,9 @@ class _DashboardState extends State<DashboardScreen> {
     required String amount,
     required String sub,
   }) {
-    final labelColor = income ? const Color(0xFF156640) : const Color(0xFFA83E3E);
+    final labelColor = income
+        ? const Color(0xFF156640)
+        : const Color(0xFFA83E3E);
     final amountColor = income ? const Color(0xFF0F7C51) : kRed;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
@@ -1673,9 +1681,30 @@ class _DashboardState extends State<DashboardScreen> {
       }
       if (!mounted) return;
       _reloadData();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('บันทึกสำเร็จแล้ว$uploadMessage')));
+      final next = await _postCompleteSheet(item, uploadMessage);
+      if (!mounted || next == null) return;
+      final cycleId = item['cycleId']?.toString();
+      final taskName = _clean(item['name']);
+      var added = false;
+      if (next == 'activity') {
+        added =
+            await showNewActivityDialog(
+              context,
+              initialCycleId: cycleId,
+              prefillDescription: taskName.isEmpty ? null : taskName,
+            ) ==
+            true;
+      } else if (next == 'finance') {
+        added =
+            await showNewTransactionDialog(
+              context,
+              initialCycleId: cycleId,
+              prefillItem: taskName.isEmpty ? null : taskName,
+              initialType: 'expense',
+            ) ==
+            true;
+      }
+      if (added && mounted) _reloadData();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -1683,6 +1712,90 @@ class _DashboardState extends State<DashboardScreen> {
         ).showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
       }
     }
+  }
+
+  Future<String?> _postCompleteSheet(
+    Map<String, dynamic> item,
+    String uploadMessage,
+  ) {
+    final name = _clean(item['name']);
+    return showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                  color: kGreenSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_rounded,
+                  color: kGreen800,
+                  size: 30,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'ปิดงานแล้ว',
+                style: TextStyle(
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${name.isEmpty ? 'งาน' : name}$uploadMessage\nต้องการบันทึกกิจกรรมหรือค่าใช้จ่ายของงานนี้ต่อไหม',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12.2,
+                  color: kMuted,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.pop(sheet, 'activity'),
+                  icon: const Icon(Icons.eco_outlined, size: 18),
+                  label: const Text(
+                    'บันทึกกิจกรรมต่อ',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.pop(sheet, 'finance'),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  label: const Text(
+                    'บันทึกค่าใช้จ่ายต่อ',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              TextButton(
+                onPressed: () => Navigator.pop(sheet),
+                child: const Text('เรียบร้อย'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<Map<String, dynamic>?> _completionDialog(
