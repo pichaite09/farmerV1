@@ -22,7 +22,7 @@ def test_migration_excludes_every_preexisting_draft_and_is_immutable(client):
     })
     assert response.status_code == 201
     aid = uuid.UUID(response.json()['id'])
-    assert engine.url.database == 'farmer_main_test' and engine.url.host == 'postgres'
+    assert engine.url.database == 'farmer_main_test' and engine.url.host in {'postgres', '127.0.0.1', 'localhost'}
     path = Path(__file__).parents[1] / 'migrations/versions/0025_announcement_cutoff.py'
     spec = importlib.util.spec_from_file_location('cutoff_migration', path)
     assert spec is not None and spec.loader is not None
