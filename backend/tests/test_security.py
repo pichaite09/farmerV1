@@ -80,3 +80,25 @@ def test_database_rejects_unknown_role(client):
     with pytest.raises(IntegrityError):
         with engine.begin() as conn:
             conn.execute(text("UPDATE users SET role='superuser' WHERE id=:id"), {'id': a['user']['id']})
+
+
+def test_successful_login_and_register_clear_throttle_counters(client):
+    email = f'{uuid.uuid4()}@example.com'
+    password = 'Testing-strong-password-42'
+    r = client.post('/api/v1/auth/register', json={'email': email, 'password': password})
+    assert r.status_code == 201
+    with engine.connect() as conn:
+        assert conn.execute(text('SELECT count(*) FROM auth_throttles WHERE attempts > 0')).scalar_one() == 0
+
+    limit = settings.auth_rate_limit
+    for _ in range(limit - 1):
+        assert client.post('/api/v1/auth/login', json={'email': email, 'password': 'wrong-password'}).status_code == 401
+    assert client.post('/api/v1/auth/login', json={'email': email, 'password': password}).status_code == 200
+    with engine.connect() as conn:
+        assert conn.execute(text('SELECT count(*) FROM auth_throttles WHERE attempts > 0')).scalar_one() == 0
+
+    for _ in range(limit):
+        assert client.post('/api/v1/auth/login', json={'email': email, 'password': 'wrong-password'}).status_code == 401
+    blocked = client.post('/api/v1/auth/login', json={'email': email, 'password': 'wrong-password'})
+    assert blocked.status_code == 429
+    assert 'Retry-After' in blocked.headers

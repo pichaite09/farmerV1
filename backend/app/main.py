@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 from app.database import settings, get_db
 from app.models import User, AuthSession
-from app.throttle import throttle
+from app.throttle import throttle, clear_throttle
 from sqlalchemy import text
 from app.database import engine
 
@@ -94,6 +94,7 @@ def register(body: Credentials, request: Request, db: Session = Depends(get_db))
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, 'Email already registered')
+    clear_throttle(request, str(body.email))
     return issue_session(user, db)
 
 
@@ -140,6 +141,7 @@ def login(body: Credentials, request: Request, db: Session = Depends(get_db)):
         raise unauthorized()
     if user is None or user.role not in ('farmer', 'admin') or user.status != 'active':
         raise unauthorized()
+    clear_throttle(request, str(body.email))
     return issue_session(user, db)
 
 
