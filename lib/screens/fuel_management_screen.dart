@@ -11,6 +11,29 @@ import '../providers/category_provider.dart';
 import '../widgets/quick_form.dart';
 
 String _fd(DateTime d) => d.toIso8601String().split('T').first;
+
+const kFuelTypeChoices = [
+  'ดีเซล',
+  'เบนซิน',
+  'แก๊สโซฮอล์ 95',
+  'แก๊สโซฮอล์ 91',
+  'ไบโอดีเซล B20',
+  'อื่นๆ',
+];
+
+IconData _vehicleIconFor(String category) {
+  final c = category.toLowerCase();
+  if (c.contains('มอเตอร์ไซค์') || c.contains('motorcycle') || c.contains('จักรยาน')) {
+    return Icons.two_wheeler_outlined;
+  }
+  if (c.contains('ไถ') || c.contains('tractor') || c.contains('เกษตร')) {
+    return Icons.agriculture_outlined;
+  }
+  if (c.contains('กระบะ') || c.contains('บรรทุก') || c.contains('truck')) {
+    return Icons.local_shipping_outlined;
+  }
+  return Icons.directions_car_outlined;
+}
 final _fuelNum = NumberFormat('#,##0.##', 'en');
 String _fm(dynamic v) {
   final n = v is num ? v : num.tryParse('${v ?? ''}');
@@ -161,10 +184,10 @@ class _VehiclesState extends State<VehiclesListTab> {
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
-                      leading: const FarmerSquareIcon(icon: Icons.agriculture),
+                      leading: FarmerSquareIcon(icon: _vehicleIconFor(v.category)),
                       title: Text(v.name),
                       subtitle: Text(
-                        '${v.category}${v.licensePlate == null ? '' : ' • ${v.licensePlate}'}',
+                        '${v.category} • ${v.fuelType}${v.licensePlate == null ? '' : ' • ${v.licensePlate}'}',
                       ),
                       trailing: PopupMenuButton<String>(
                         onSelected: (x) async {
@@ -207,6 +230,7 @@ class VehicleFormDialog extends StatefulWidget {
 class VehicleFormDialogState extends State<VehicleFormDialog> {
   late TextEditingController n, p, col, d;
   String cat = 'รถยนต์';
+  String fuelType = 'ดีเซล';
   bool saving = false;
   @override
   void initState() {
@@ -217,6 +241,7 @@ class VehicleFormDialogState extends State<VehicleFormDialog> {
     col = TextEditingController(text: v?.color ?? '');
     d = TextEditingController(text: v?.details ?? '');
     if (v != null) cat = v.category;
+    if (v != null && v.fuelType.trim().isNotEmpty) fuelType = v.fuelType;
   }
 
   @override
@@ -234,6 +259,7 @@ class VehicleFormDialogState extends State<VehicleFormDialog> {
     final b = {
       'name': n.text.trim(),
       'category': cat,
+      'fuelType': fuelType,
       'licensePlate': p.text.trim().isEmpty ? null : p.text.trim(),
       'color': col.text.trim().isEmpty ? null : col.text.trim(),
       'details': d.text.trim().isEmpty ? null : d.text.trim(),
@@ -283,6 +309,23 @@ class VehicleFormDialogState extends State<VehicleFormDialog> {
                     .map((x) => DropdownMenuItem(value: x, child: Text(x)))
                     .toList(),
                 onChanged: (x) => setState(() => cat = x ?? cat),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Builder(
+            builder: (_) {
+              final values = [
+                ...kFuelTypeChoices,
+                if (!kFuelTypeChoices.contains(fuelType)) fuelType,
+              ];
+              return DropdownButtonFormField<String>(
+                value: values.contains(fuelType) ? fuelType : null,
+                decoration: const InputDecoration(labelText: 'ชนิดน้ำมันที่ใช้'),
+                items: values
+                    .map((x) => DropdownMenuItem(value: x, child: Text(x)))
+                    .toList(),
+                onChanged: (x) => setState(() => fuelType = x ?? fuelType),
               );
             },
           ),
@@ -482,7 +525,11 @@ class FuelFormDialogState extends State<FuelFormDialog> {
   List<FuelRecord> _records = const [];
   double? _prevOdo;
   DateTime? _prevDate;
-  final fuels = ['เบนซิน', 'ดีเซล', 'อื่นๆ'];
+  void _syncFuelFromVehicle() {
+    final picked = widget.vehicles.where((x) => x.id == vehicle).firstOrNull;
+    final f = picked?.fuelType.trim() ?? '';
+    fuel = f.isEmpty ? 'ดีเซล' : f;
+  }
 
   @override
   void initState() {
@@ -505,7 +552,7 @@ class FuelFormDialogState extends State<FuelFormDialog> {
     vehicle = widget.vehicles.any((v) => v.id == preferredVehicle)
         ? preferredVehicle!
         : widget.vehicles.first.id;
-    if (r != null && fuels.contains(r.fuelType)) fuel = r.fuelType;
+    _syncFuelFromVehicle();
     _draft = DraftWriter(_draftKey);
     if (r == null) {
       amount.addListener(_touchDraft);
@@ -554,9 +601,7 @@ class FuelFormDialogState extends State<FuelFormDialog> {
           widget.vehicles.any((v) => v.id == savedVehicle)) {
         vehicle = savedVehicle;
       }
-      if (d['fuel'] is String && fuels.contains(d['fuel'])) {
-        fuel = d['fuel'] as String;
-      }
+      _syncFuelFromVehicle();
       amount.text = (d['amount'] as String?) ?? '';
       odometer.text = (d['odometer'] as String?) ?? '';
       liters.text = (d['liters'] as String?) ?? '';
@@ -627,11 +672,13 @@ class FuelFormDialogState extends State<FuelFormDialog> {
           children: [
             for (final x in widget.vehicles)
               ListTile(
-                leading: const FarmerSquareIcon(
-                  icon: Icons.agriculture_outlined,
-                ),
+                leading: FarmerSquareIcon(icon: _vehicleIconFor(x.category)),
                 title: Text(x.name),
-                subtitle: x.category.trim().isEmpty ? null : Text(x.category),
+                subtitle: Text(
+                  x.category.trim().isEmpty
+                      ? x.fuelType
+                      : '${x.category} • ${x.fuelType}',
+                ),
                 trailing: x.id == vehicle
                     ? const Icon(Icons.check_circle_rounded, color: kGreen800)
                     : null,
@@ -642,7 +689,10 @@ class FuelFormDialogState extends State<FuelFormDialog> {
       ),
     );
     if (v != null) {
-      setState(() => vehicle = v);
+      setState(() {
+        vehicle = v;
+        _syncFuelFromVehicle();
+      });
       _updatePrev();
       _touchDraft();
     }
@@ -785,7 +835,7 @@ class FuelFormDialogState extends State<FuelFormDialog> {
         title: isEdit ? 'แก้ไขบันทึกการเติมน้ำมัน' : 'บันทึกการเติมน้ำมัน',
         contextIcon: Icons.local_gas_station_outlined,
         contextLabel: 'ยานพาหนะ',
-        contextValue: v?.name ?? 'เลือกรถ',
+        contextValue: v == null ? 'เลือกรถ' : '${v.name} · $fuel',
         onContextTap: _pickVehicle,
         submitLabel: isEdit ? 'บันทึกการแก้ไข' : 'บันทึกการเติมน้ำมัน',
         footerCaption: isEdit
@@ -807,23 +857,15 @@ class FuelFormDialogState extends State<FuelFormDialog> {
                       .where((x) => x.name == name)
                       .firstOrNull;
                   if (pick == null) return;
-                  setState(() => vehicle = pick.id);
+                  setState(() {
+                    vehicle = pick.id;
+                    _syncFuelFromVehicle();
+                  });
                   _updatePrev();
                   _touchDraft();
                 },
               ),
             ),
-          QuickSection(
-            label: 'ชนิดน้ำมัน',
-            child: QuickChips(
-              options: fuels,
-              value: fuel,
-              onChanged: (x) {
-                setState(() => fuel = x);
-                _touchDraft();
-              },
-            ),
-          ),
           QuickSection(
             label: 'จำนวนเงิน',
             child: QuickAmountField(

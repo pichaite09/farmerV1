@@ -246,24 +246,29 @@ class FarmerTransaction {
 }
 
 class Vehicle {
-  final String id, name, category;
+  final String id, name, category, fuelType;
   final String? licensePlate, color, details;
   const Vehicle({
     required this.id,
     required this.name,
     required this.category,
+    this.fuelType = 'ดีเซล',
     this.licensePlate,
     this.color,
     this.details,
   });
-  factory Vehicle.fromJson(Map<String, dynamic> j) => Vehicle(
-    id: _s(_j(j, 'id')),
-    name: _s(_j(j, 'name')),
-    category: _s(_j(j, 'category')),
-    licensePlate: _j(j, 'licensePlate')?.toString(),
-    color: _j(j, 'color')?.toString(),
-    details: _j(j, 'details')?.toString(),
-  );
+  factory Vehicle.fromJson(Map<String, dynamic> j) {
+    final rawFuel = _j(j, 'fuelType')?.toString().trim() ?? '';
+    return Vehicle(
+      id: _s(_j(j, 'id')),
+      name: _s(_j(j, 'name')),
+      category: _s(_j(j, 'category')),
+      fuelType: rawFuel.isEmpty ? 'ดีเซล' : rawFuel,
+      licensePlate: _j(j, 'licensePlate')?.toString(),
+      color: _j(j, 'color')?.toString(),
+      details: _j(j, 'details')?.toString(),
+    );
+  }
 }
 
 class FuelRecord {

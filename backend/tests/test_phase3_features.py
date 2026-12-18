@@ -210,3 +210,38 @@ def test_offline_client_ids_are_idempotent_and_transaction_attachments_supported
     assert len(attachments.json()) == 2
     foreign_upload = upload(client, other, 'transaction', tx_id)
     assert foreign_upload.status_code in (403, 404)
+
+
+def test_vehicle_fuel_type_defaults_patch_and_output(client):
+    owner = register(client, 'vehicle-fuel@example.com')
+    other = register(client, 'vehicle-fuel-other@example.com')
+    created = client.post('/api/v1/vehicles', headers=owner, json={
+        'name': 'รถไถ Kubota', 'category': 'รถไถนั่งขับ',
+    })
+    assert created.status_code == 201, created.text
+    assert created.json()['fuelType'] == 'ดีเซล'
+    vehicle_id = created.json()['id']
+
+    updated = client.patch('/api/v1/vehicles/' + vehicle_id, headers=owner, json={
+        'fuelType': 'เบนซิน',
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()['fuelType'] == 'เบนซิน'
+
+    explicit = client.post('/api/v1/vehicles', headers=owner, json={
+        'name': 'รถกระบะ', 'category': 'รถยนต์', 'fuelType': 'ไบโอดีเซล B20',
+    })
+    assert explicit.status_code == 201, explicit.text
+    assert explicit.json()['fuelType'] == 'ไบโอดีเซล B20'
+
+    listed = client.get('/api/v1/vehicles', headers=owner)
+    assert listed.status_code == 200
+    assert {x['name']: x['fuelType'] for x in listed.json()} == {
+        'รถไถ Kubota': 'เบนซิน', 'รถกระบะ': 'ไบโอดีเซล B20',
+    }
+    assert client.patch('/api/v1/vehicles/' + vehicle_id, headers=other, json={
+        'fuelType': 'ดีเซล',
+    }).status_code == 404
+    assert client.patch('/api/v1/vehicles/' + vehicle_id, headers=owner, json={
+        'fuelType': '   ',
+    }).status_code == 422

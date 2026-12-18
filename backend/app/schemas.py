@@ -216,16 +216,21 @@ class TransactionPatch(TransactionCreate):
 class TransactionOut(APIModel):
     id:uuid.UUID;type:str;category:str;item:str;amount:Decimal;date:DateType;cycle_id:uuid.UUID|None;fuel_record_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
 class VehicleCreate(APIModel):
-    name:str;category:str;license_plate:str|None=None;color:str|None=None;details:str|None=None
-    @field_validator('name','category')
+    name:str;category:str;license_plate:str|None=None;color:str|None=None;details:str|None=None;fuel_type:str='ดีเซล'
+    @field_validator('name','category','fuel_type')
     @classmethod
     def vt(cls,v):
         if not v.strip():raise ValueError('must not be blank')
         return v.strip()
 class VehiclePatch(VehicleCreate):
-    name:str|None=None;category:str|None=None
+    name:str|None=None;category:str|None=None;fuel_type:str|None=None
+    @field_validator('fuel_type')
+    @classmethod
+    def fuel_patch(cls,v):
+        if v is not None and not v.strip():raise ValueError('must not be blank')
+        return v.strip() if isinstance(v,str) else v
 class VehicleOut(APIModel):
-    id:uuid.UUID;name:str;category:str;license_plate:str|None;color:str|None;details:str|None;created_at:datetime;updated_at:datetime
+    id:uuid.UUID;name:str;category:str;license_plate:str|None;color:str|None;details:str|None;fuel_type:str;created_at:datetime;updated_at:datetime
 class FuelCreate(APIModel):
     vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None=None;odometer:Decimal|None=None;liters:Decimal|None=None;price_per_liter:Decimal|None=None
     @field_validator('amount','odometer','liters','price_per_liter')
