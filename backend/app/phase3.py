@@ -35,6 +35,34 @@ def task_out(db, x):
     payload['is_automatic_follow_up'] = inspection_id is not None
     return payload
 
+
+def sync_drone_task_income(db, u, task):
+    if task.kind != 'drone':
+        return
+    tx = db.get(Transaction, task.income_transaction_id) if task.income_transaction_id else None
+    if task.status == 'completed':
+        amount = task.amount if task.amount is not None else Decimal('0')
+        name = (task.name or '').strip() or 'บินโดรน'
+        if tx is None:
+            tx = Transaction(
+                owner_id=u.id, type='income', category='บินโดรน', item=name,
+                amount=amount, date=task.due_date, cycle_id=task.cycle_id,
+            )
+            db.add(tx)
+            db.flush()
+            task.income_transaction_id = tx.id
+        else:
+            tx.type = 'income'
+            tx.category = 'บินโดรน'
+            tx.item = name
+            tx.amount = amount
+            tx.date = task.due_date
+            tx.cycle_id = task.cycle_id
+    elif task.income_transaction_id is not None:
+        if tx is not None:
+            db.delete(tx)
+        task.income_transaction_id = None
+
 def make_fuel(db,u,t, spec, existing=None):
     if spec is None: return None
     v=owned(db,Vehicle,u,spec.vehicle_id)
@@ -141,7 +169,7 @@ def list_tasks(limit:int=Query(50),offset:int=Query(0),cycle_id:uuid.UUID|None=Q
     return [task_out(db, x) for x in db.scalars(q.order_by(Task.due_date,Task.id).limit(limit).offset(offset))]
 @router.post('/tasks',status_code=201,response_model=TaskOut)
 def create_task(b:TaskCreate,identity=Depends(farmer_session),db:Session=Depends(get_db)):
-    u=user(identity);cycle(db,u,b.cycle_id);x=Task(owner_id=u.id,**b.model_dump());db.add(x);db.commit();db.refresh(x);return task_out(db, x)
+    u=user(identity);cycle(db,u,b.cycle_id);x=Task(owner_id=u.id,**b.model_dump());db.add(x);db.flush();sync_drone_task_income(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
 @router.get('/tasks/{i}',response_model=TaskOut)
 def get_task(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return task_out(db, owned(db,Task,user(identity),i))
 @router.patch('/tasks/{i}',response_model=TaskOut)
@@ -149,6 +177,8 @@ def patch_task(i:uuid.UUID,b:TaskPatch,identity=Depends(farmer_session),db:Sessi
     u=user(identity);x=owned(db,Task,u,i);ch=b.model_dump(exclude_unset=True)
     if 'cycle_id' in ch:cycle(db,u,ch['cycle_id'])
     for k,v in ch.items():setattr(x,k,v)
+    db.flush()
+    sync_drone_task_income(db,u,x)
     db.commit();db.refresh(x);return task_out(db, x)
 @router.delete('/tasks/{i}',status_code=204)
 def delete_task(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):

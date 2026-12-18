@@ -174,7 +174,7 @@ def live():
 def ready():
     try:
         with engine.connect() as conn:
-            assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0027_vehicle_fuel_type'
+            assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0028_drone_tasks'
             conn.execute(text('SELECT id FROM users LIMIT 1'))
     except Exception:
         raise HTTPException(503, 'Database not ready')

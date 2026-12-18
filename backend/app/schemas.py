@@ -244,6 +244,7 @@ class FuelOut(APIModel):
     id:uuid.UUID;vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None;odometer:Decimal|None;liters:Decimal|None=None;price_per_liter:Decimal|None=None;transaction_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
 class TaskCreate(APIModel):
     name:str;cycle_id:uuid.UUID;due_date:DateType;status:str='pending';description:str|None=None
+    kind:str='general';area_rai:Decimal|None=None;amount:Decimal|None=None
     @field_validator('name')
     @classmethod
     def tn(cls,v):
@@ -254,10 +255,27 @@ class TaskCreate(APIModel):
     def st(cls,v):
         if v not in ('pending','in_progress','completed','cancelled'):raise ValueError('invalid status')
         return v
+    @field_validator('kind')
+    @classmethod
+    def tk(cls,v):
+        if v not in ('general','drone'):raise ValueError('invalid kind')
+        return v
+    @field_validator('area_rai')
+    @classmethod
+    def tar(cls,v):
+        if v is not None and v <= 0:raise ValueError('must be greater than 0')
+        return v
+    @field_validator('amount')
+    @classmethod
+    def ta(cls,v):
+        if v is not None and v < 0:raise ValueError('must not be negative')
+        return v
 class TaskPatch(TaskCreate):
     name:str|None=None;cycle_id:uuid.UUID|None=None;due_date:DateType|None=None;status:str|None=None
+    kind:str|None=None;area_rai:Decimal|None=None;amount:Decimal|None=None
 class TaskOut(APIModel):
     id:uuid.UUID;name:str;cycle_id:uuid.UUID;due_date:DateType;status:str;description:str|None;created_at:datetime;updated_at:datetime
+    kind:str='general';area_rai:Decimal|None=None;amount:Decimal|None=None;income_transaction_id:uuid.UUID|None=None
     field_inspection_id: uuid.UUID | None = None
     is_automatic_follow_up: bool = False
 class NotificationOut(APIModel):

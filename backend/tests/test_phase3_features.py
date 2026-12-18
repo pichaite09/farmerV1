@@ -245,3 +245,95 @@ def test_vehicle_fuel_type_defaults_patch_and_output(client):
     assert client.patch('/api/v1/vehicles/' + vehicle_id, headers=owner, json={
         'fuelType': '   ',
     }).status_code == 422
+
+
+def test_drone_task_creates_income_on_completion_and_reverts(client):
+    owner = register(client, 'drone-owner@example.com')
+    other = register(client, 'drone-other@example.com')
+    plot = make_plot(client, owner, 'North', 2)
+    cycle = make_cycle(client, owner, plot['id'])
+
+    bad_kind = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'Drone', 'cycleId': cycle['id'], 'dueDate': '2026-12-20', 'kind': 'plane',
+    })
+    assert bad_kind.status_code == 422
+    bad_area = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'Drone', 'cycleId': cycle['id'], 'dueDate': '2026-12-20',
+        'kind': 'drone', 'areaRai': 0, 'amount': 3500,
+    })
+    assert bad_area.status_code == 422
+    bad_amount = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'Drone', 'cycleId': cycle['id'], 'dueDate': '2026-12-20',
+        'kind': 'drone', 'areaRai': 5, 'amount': -1,
+    })
+    assert bad_amount.status_code == 422
+
+    created = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'บินโดรนแปลงนา 3', 'cycleId': cycle['id'], 'dueDate': '2026-12-20',
+        'status': 'pending', 'kind': 'drone', 'areaRai': 12.5, 'amount': 3500,
+    })
+    assert created.status_code == 201, created.text
+    task = created.json()
+    assert task['kind'] == 'drone'
+    assert float(task['areaRai']) == 12.5
+    assert float(task['amount']) == 3500
+    assert task['incomeTransactionId'] is None
+    task_id = task['id']
+    assert client.get('/api/v1/transactions', headers=owner).json() == []
+
+    assert client.patch('/api/v1/tasks/' + task_id, headers=other, json={'status': 'completed'}).status_code == 404
+    in_progress = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'in_progress'})
+    assert in_progress.status_code == 200, in_progress.text
+    assert in_progress.json()['incomeTransactionId'] is None
+    assert client.get('/api/v1/transactions', headers=owner).json() == []
+
+    completed = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'completed'})
+    assert completed.status_code == 200, completed.text
+    tx_id = completed.json()['incomeTransactionId']
+    assert tx_id
+    txs = client.get('/api/v1/transactions', headers=owner).json()
+    assert len(txs) == 1
+    tx = txs[0]
+    assert tx['id'] == tx_id
+    assert tx['type'] == 'income'
+    assert tx['category'] == 'บินโดรน'
+    assert tx['item'] == 'บินโดรนแปลงนา 3'
+    assert float(tx['amount']) == 3500
+    assert tx['date'] == '2026-12-20'
+    assert tx['cycleId'] == cycle['id']
+
+    edited = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={
+        'name': 'บินโดรนแปลงนา 4', 'amount': 4200, 'dueDate': '2026-12-21',
+    })
+    assert edited.status_code == 200, edited.text
+    assert edited.json()['incomeTransactionId'] == tx_id
+    txs = client.get('/api/v1/transactions', headers=owner).json()
+    assert len(txs) == 1
+    assert txs[0]['item'] == 'บินโดรนแปลงนา 4'
+    assert float(txs[0]['amount']) == 4200
+    assert txs[0]['date'] == '2026-12-21'
+
+    reverted = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'pending'})
+    assert reverted.status_code == 200, reverted.text
+    assert reverted.json()['incomeTransactionId'] is None
+    assert client.get('/api/v1/transactions', headers=owner).json() == []
+
+    completed2 = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'completed'})
+    assert completed2.status_code == 200, completed2.text
+    tx_id2 = completed2.json()['incomeTransactionId']
+    assert tx_id2 and tx_id2 != tx_id
+    again = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'completed'})
+    assert again.status_code == 200
+    assert again.json()['incomeTransactionId'] == tx_id2
+    assert len(client.get('/api/v1/transactions', headers=owner).json()) == 1
+
+    normal = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'งานปกติ', 'cycleId': cycle['id'], 'dueDate': '2026-12-20', 'status': 'pending',
+    })
+    assert normal.status_code == 201
+    assert normal.json()['kind'] == 'general'
+    assert normal.json()['incomeTransactionId'] is None
+    client.patch('/api/v1/tasks/' + normal.json()['id'], headers=owner, json={'status': 'completed'})
+    txs = client.get('/api/v1/transactions', headers=owner).json()
+    assert len(txs) == 1
+    assert txs[0]['id'] == tx_id2
