@@ -122,7 +122,7 @@ class ActivityCreate(APIModel):
 class ActivityPatch(APIModel):
     cycle_id:uuid.UUID|None=None;type:str|None=None;description:str|None=None;date:DateType|None=None;image_url:str|None=None
 class ActivityOut(APIModel):
-    id:uuid.UUID;cycle_id:uuid.UUID;type:str;description:str|None;date:DateType;created_at:datetime;image_url:str|None
+    id:uuid.UUID;cycle_id:uuid.UUID;type:str;description:str|None;date:DateType;created_at:datetime;image_url:str|None;task_id:uuid.UUID|None=None
 
 class FieldInspectionCreate(APIModel):
     id: uuid.UUID | None = None

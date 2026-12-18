@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.main import farmer_session
 from app.models import (Transaction, Vehicle, FuelRecord, Task, CategorySetting,
-                        ProductionCycle, FieldInspection)
+                        ProductionCycle, FieldInspection, Activity)
 from app.schemas import (TransactionCreate, TransactionPatch, TransactionOut,
  VehicleCreate, VehiclePatch, VehicleOut, FuelCreate, FuelPatch, FuelOut,
  TaskCreate, TaskPatch, TaskOut, CategoriesOut, CategoryUpdate)
@@ -155,6 +155,25 @@ def patch_fuel(i:uuid.UUID,b:FuelPatch,identity=Depends(farmer_session),db:Sessi
     if t:
         t=db.get(Transaction,t);t.amount=x.amount;t.date=x.date;t.item=x.details or t.item
     db.commit();db.refresh(x);return fuel_out(x)
+def sync_task_activity(db, u, task):
+    act = db.scalar(select(Activity).where(Activity.task_id == task.id, Activity.owner_id == u.id))
+    should = task.kind != 'drone' and task.status == 'completed' and task.cycle_id is not None
+    if should:
+        if act is None:
+            act = Activity(
+                owner_id=u.id, cycle_id=task.cycle_id, type=task.name,
+                description=task.description, date=date.today(), task_id=task.id,
+            )
+            db.add(act)
+            db.flush()
+        else:
+            act.cycle_id = task.cycle_id
+            act.type = task.name
+            act.description = task.description
+    elif act is not None:
+        db.delete(act)
+
+
 @router.delete('/fuel-records/{i}',status_code=204)
 def delete_fuel(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     x=owned(db,FuelRecord,user(identity),i);t=x.transaction_id
@@ -175,7 +194,7 @@ def create_task(b:TaskCreate,identity=Depends(farmer_session),db:Session=Depends
     else:
         if b.cycle_id is None: raise HTTPException(422,'cycle_id is required for regular tasks')
         cycle(db,u,b.cycle_id)
-    x=Task(owner_id=u.id,**data);db.add(x);db.flush();sync_drone_task_income(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
+    x=Task(owner_id=u.id,**data);db.add(x);db.flush();sync_drone_task_income(db,u,x);sync_task_activity(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
 @router.get('/tasks/{i}',response_model=TaskOut)
 def get_task(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return task_out(db, owned(db,Task,user(identity),i))
 @router.patch('/tasks/{i}',response_model=TaskOut)
@@ -192,6 +211,7 @@ def patch_task(i:uuid.UUID,b:TaskPatch,identity=Depends(farmer_session),db:Sessi
     for k,v in ch.items():setattr(x,k,v)
     db.flush()
     sync_drone_task_income(db,u,x)
+    sync_task_activity(db,u,x)
     db.commit();db.refresh(x);return task_out(db, x)
 @router.delete('/tasks/{i}',status_code=204)
 def delete_task(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):

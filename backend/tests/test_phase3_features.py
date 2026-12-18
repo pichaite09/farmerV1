@@ -350,3 +350,66 @@ def test_drone_task_creates_income_on_completion_and_reverts(client):
     txs = client.get('/api/v1/transactions', headers=owner).json()
     assert len(txs) == 1
     assert txs[0]['id'] == tx_id2
+
+
+def test_completed_task_auto_creates_and_syncs_activity_except_drone(client):
+    from datetime import date
+    owner = register(client, 'auto-activity-owner@example.com')
+    plot = make_plot(client, owner, 'North', 2)
+    cycle = make_cycle(client, owner, plot['id'])
+
+    created = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'ใส่ปุ๋ย', 'cycleId': cycle['id'], 'dueDate': '2026-12-20',
+        'status': 'pending', 'description': 'รอบแรก',
+    })
+    assert created.status_code == 201, created.text
+    task_id = created.json()['id']
+    assert client.get('/api/v1/activities', headers=owner).json() == []
+
+    completed = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'completed'})
+    assert completed.status_code == 200, completed.text
+    acts = client.get('/api/v1/activities', headers=owner).json()
+    assert len(acts) == 1
+    auto = acts[0]
+    assert auto['type'] == 'ใส่ปุ๋ย'
+    assert auto['description'] == 'รอบแรก'
+    assert auto['cycleId'] == cycle['id']
+    assert auto['taskId'] == task_id
+    assert auto['date'] == date.today().isoformat()
+
+    again = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'completed'})
+    assert again.status_code == 200
+    assert len(client.get('/api/v1/activities', headers=owner).json()) == 1
+
+    edited = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={
+        'name': 'ใส่ปุ๋ยครั้งที่ 2', 'description': 'ปรับปรุง',
+    })
+    assert edited.status_code == 200, edited.text
+    acts = client.get('/api/v1/activities', headers=owner).json()
+    assert len(acts) == 1
+    assert acts[0]['id'] == auto['id']
+    assert acts[0]['type'] == 'ใส่ปุ๋ยครั้งที่ 2'
+    assert acts[0]['description'] == 'ปรับปรุง'
+
+    reverted = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'pending'})
+    assert reverted.status_code == 200
+    assert client.get('/api/v1/activities', headers=owner).json() == []
+
+    completed2 = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={'status': 'completed'})
+    assert completed2.status_code == 200
+    acts2 = client.get('/api/v1/activities', headers=owner).json()
+    assert len(acts2) == 1
+    assert acts2[0]['taskId'] == task_id
+    assert acts2[0]['id'] != auto['id']
+
+    drone = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'บินโดรนไม่สร้างกิจกรรม', 'dueDate': '2026-12-20',
+        'status': 'pending', 'kind': 'drone', 'areaRai': 5, 'amount': 1000,
+    })
+    assert drone.status_code == 201, drone.text
+    drone_done = client.patch('/api/v1/tasks/' + drone.json()['id'], headers=owner, json={'status': 'completed'})
+    assert drone_done.status_code == 200
+    acts3 = client.get('/api/v1/activities', headers=owner).json()
+    assert len(acts3) == 1
+    assert all(a['taskId'] != drone.json()['id'] for a in acts3)
+    assert acts3[0]['taskId'] == task_id
