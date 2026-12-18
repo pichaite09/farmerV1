@@ -39,7 +39,7 @@ def make_fuel(db,u,t, spec, existing=None):
     if spec is None: return None
     v=owned(db,Vehicle,u,spec.vehicle_id)
     f=existing or FuelRecord(owner_id=u.id, transaction_id=t.id)
-    f.vehicle_id=v.id; f.date=t.date; f.fuel_type=spec.fuel_type; f.amount=t.amount; f.details=t.item; f.odometer=spec.odometer
+    f.vehicle_id=v.id; f.date=t.date; f.fuel_type=spec.fuel_type; f.amount=t.amount; f.details=t.item; f.odometer=spec.odometer; f.liters=spec.liters; f.price_per_liter=spec.price_per_liter
     if existing is None: db.add(f)
     db.flush(); t.fuel_record_id=f.id
     return f
@@ -54,16 +54,23 @@ def list_transactions(limit:int=Query(50),offset:int=Query(0),cycle_id:uuid.UUID
 @router.post('/transactions',status_code=201,response_model=TransactionOut)
 def create_transaction(b:TransactionCreate,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     u=user(identity)
+    if b.id is not None:
+        existing=db.get(Transaction,b.id)
+        if existing is not None:
+            if existing.owner_id!=u.id: raise HTTPException(409,'Resource id conflict')
+            return tx_out(existing)
     if b.cycle_id is not None: cycle(db,u,b.cycle_id)
     if b.fuel is not None and b.type!='expense': raise HTTPException(422,'Fuel is only valid for expense')
-    t=Transaction(owner_id=u.id,**b.model_dump(exclude={'fuel'})); db.add(t); db.flush()
+    data=b.model_dump(exclude={'fuel','id'})
+    if b.id is not None: data['id']=b.id
+    t=Transaction(owner_id=u.id,**data); db.add(t); db.flush()
     if b.fuel: make_fuel(db,u,t,b.fuel)
     db.commit();db.refresh(t);return tx_out(t)
 @router.get('/transactions/{i}',response_model=TransactionOut)
 def get_transaction(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return tx_out(owned(db,Transaction,user(identity),i))
 @router.patch('/transactions/{i}',response_model=TransactionOut)
 def update_transaction(i:uuid.UUID,b:TransactionPatch,identity=Depends(farmer_session),db:Session=Depends(get_db)):
-    u=user(identity);t=owned(db,Transaction,u,i); ch=b.model_dump(exclude_unset=True,exclude={'fuel'})
+    u=user(identity);t=owned(db,Transaction,u,i); ch=b.model_dump(exclude_unset=True,exclude={'fuel','id'})
     if 'cycle_id' in ch and ch['cycle_id'] is not None: cycle(db,u,ch['cycle_id'])
     if 'type' in ch and ch['type']=='income' and (b.fuel is not None or linked(db,t) is not None): raise HTTPException(422,'Fuel is only valid for expense')
     for k,v in ch.items(): setattr(t,k,v)

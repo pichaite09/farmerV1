@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
+import '../services/offline_queue.dart' show OfflineQueuedException;
 import '../widgets/attachment_thumbnail.dart';
 import '../widgets/farmer_ui.dart';
 
@@ -139,7 +140,10 @@ class _PlotsScreenState extends State<PlotsScreen> {
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
-                      leading: AttachmentThumbnail(parentType: 'plot', parentId: p.id),
+                      leading: AttachmentThumbnail(
+                        parentType: 'plot',
+                        parentId: p.id,
+                      ),
                       title: Text(p.name),
                       subtitle: Text('ขนาด ${p.area} ไร่ • ดิน ${p.soil}'),
                       trailing: PopupMenuButton<String>(
@@ -202,23 +206,39 @@ class _PlotsScreenState extends State<PlotsScreen> {
     try {
       final api = context.read<ApiSession>().api;
       final attachment = await api.uploadAttachment(
-        parentType: 'plot', parentId: plot.id, file: file,
+        parentType: 'plot',
+        parentId: plot.id,
+        file: file,
       );
       await _showImage(attachment);
       _reload();
     } catch (e) {
-      _error('อัปโหลดรูปภาพไม่สำเร็จ (รูปภาพไม่ถูกเข้าคิว): $e');
+      if (e is OfflineQueuedException) {
+        _error('ออฟไลน์: รูปเข้าคิวอัปโหลดแล้ว จะซิงค์เมื่อออนไลน์');
+      } else {
+        _error('อัปโหลดรูปภาพไม่สำเร็จ: $e');
+      }
     }
   }
 
   Future<void> _showImage(Attachment attachment) async {
     try {
-      final bytes = await context.read<ApiSession>().api.attachmentContent(attachment.id);
+      final bytes = await context.read<ApiSession>().api.attachmentContent(
+        attachment.id,
+      );
       if (!mounted) return;
-      await showDialog<void>(context: context, builder: (_) => AlertDialog(
-        content: Image.memory(bytes, fit: BoxFit.contain),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ปิด'))],
-      ));
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          content: Image.memory(bytes, fit: BoxFit.contain),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('ปิด'),
+            ),
+          ],
+        ),
+      );
     } catch (e) {
       _error('โหลดรูปภาพไม่สำเร็จ: $e');
     }
@@ -280,7 +300,10 @@ class PlotFormDialogState extends State<PlotFormDialog> {
               decoration: const InputDecoration(labelText: 'ลักษณะดิน (ถ้ามี)'),
             ),
             const SizedBox(height: 8),
-            const Text('แนบรูปภาพได้หลังบันทึกแปลง (ออนไลน์เท่านั้น)', style: TextStyle(fontSize: 12, color: kMuted)),
+            const Text(
+              'แนบรูปภาพได้หลังบันทึกแปลง (ออนไลน์เท่านั้น)',
+              style: TextStyle(fontSize: 12, color: kMuted),
+            ),
           ],
         ),
       ),

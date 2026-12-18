@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../models/api_models.dart';
 import '../utils/thai_date.dart';
+import '../utils/uuid.dart';
 import '../services/api_session.dart';
 import '../services/offline_queue.dart' show OfflineQueuedException;
 import '../services/quick_draft.dart';
@@ -414,7 +415,9 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
     final cleanChecks = {
       for (final e in checks.entries) e.key: e.value ?? false,
     };
+    final targetId = widget.existing?.id ?? newUuidV4();
     final body = <String, dynamic>{
+      if (widget.existing == null) 'id': targetId,
       'plotId': plotId,
       if (cycleId != null) 'cycleId': cycleId,
       'inspectionDate': _apiDate(date.toIso8601String()),
@@ -428,8 +431,8 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
     };
     setState(() => saving = true);
     final messenger = ScaffoldMessenger.of(context);
+    final api = context.read<ApiSession>().api;
     try {
-      final api = context.read<ApiSession>().api;
       final inspection = widget.existing != null
           ? await api.updateFieldInspection(widget.existing!.id, body)
           : await api.createFieldInspection(body);
@@ -472,6 +475,18 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
         Navigator.pop(context, true);
       }
     } on OfflineQueuedException {
+      var queuedPhotos = 0;
+      for (final f in files) {
+        try {
+          await api.uploadAttachment(
+            parentType: 'field_inspection',
+            parentId: targetId,
+            file: f,
+          );
+        } on OfflineQueuedException {
+          queuedPhotos++;
+        } catch (_) {}
+      }
       await _draft.clear();
       _savedAny = true;
       if (!mounted) return;
@@ -481,7 +496,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
           content: Text(
             files.isEmpty
                 ? 'ออฟไลน์: บันทึกการตรวจแปลงเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์'
-                : 'ออฟไลน์: บันทึกการตรวจเข้าคิวแล้ว · รูปไม่ถูกแนบ (ต้องออนไลน์)',
+                : 'ออฟไลน์: บันทึกการตรวจและรูป $queuedPhotos รูปเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์',
           ),
         ),
       );

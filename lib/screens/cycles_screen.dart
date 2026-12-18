@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../utils/thai_date.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
@@ -90,7 +91,8 @@ class _CyclesScreenState extends State<CyclesScreen> {
         return FarmerEmptyState(
           icon: Icons.sync_alt_rounded,
           title: 'ยังไม่มีรอบการผลิต',
-          subtitle: 'สร้างรอบการผลิตเพื่อเชื่อมงาน กิจกรรม และการเงินเข้าด้วยกัน',
+          subtitle:
+              'สร้างรอบการผลิตเพื่อเชื่อมงาน กิจกรรม และการเงินเข้าด้วยกัน',
           actionLabel: 'เพิ่มรอบการผลิต',
           onAction: () => _form(),
         );
@@ -269,8 +271,15 @@ class CycleFormDialog extends StatefulWidget {
 
 class CycleFormDialogState extends State<CycleFormDialog> {
   final key = GlobalKey<FormState>();
-  late final TextEditingController name, crop, variety, method;
+  late final TextEditingController name,
+      crop,
+      variety,
+      method,
+      yieldCtl,
+      budgetCtl;
   String? plotId, status;
+  String yieldUnit = 'กก.';
+  DateTime? targetHarvest;
   late DateTime date;
   @override
   void initState() {
@@ -280,9 +289,17 @@ class CycleFormDialogState extends State<CycleFormDialog> {
     crop = TextEditingController(text: x?.cropType);
     variety = TextEditingController(text: x?.variety);
     method = TextEditingController(text: x?.plantingMethod);
+    yieldCtl = TextEditingController(
+      text: x?.yieldAmount == null ? '' : _cycleNum.format(x!.yieldAmount),
+    );
+    budgetCtl = TextEditingController(
+      text: x?.budgetAmount == null ? '' : _cycleNum.format(x!.budgetAmount),
+    );
     plotId = x?.plotId ?? (widget.plots.isEmpty ? null : widget.plots.first.id);
     status = x?.status.isNotEmpty == true ? x!.status : 'active';
     date = x?.startDate ?? DateTime.now();
+    yieldUnit = (x?.yieldUnit ?? '').trim().isEmpty ? 'กก.' : x!.yieldUnit!;
+    targetHarvest = x?.targetHarvestDate;
   }
 
   @override
@@ -291,8 +308,12 @@ class CycleFormDialogState extends State<CycleFormDialog> {
     crop.dispose();
     variety.dispose();
     method.dispose();
+    yieldCtl.dispose();
+    budgetCtl.dispose();
     super.dispose();
   }
+
+  static final _cycleNum = NumberFormat('#,##0.##', 'en');
 
   Future<void> pick() async {
     final x = await showDatePicker(
@@ -302,6 +323,25 @@ class CycleFormDialogState extends State<CycleFormDialog> {
       lastDate: DateTime(2100),
     );
     if (x != null) setState(() => date = x);
+  }
+
+  Future<void> pickTargetHarvest() async {
+    final now = DateTime.now();
+    final x = await showDatePicker(
+      context: context,
+      initialDate: targetHarvest ?? now.add(const Duration(days: 90)),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (x != null) setState(() => targetHarvest = x);
+  }
+
+  String? _nonNegative(String? v, {bool integer = false}) {
+    final text = (v ?? '').trim();
+    if (text.isEmpty) return null;
+    final n = double.tryParse(text);
+    if (n == null || n < 0) return 'กรุณากรอกตัวเลขไม่ติดลบ';
+    return null;
   }
 
   @override
@@ -394,6 +434,72 @@ class CycleFormDialogState extends State<CycleFormDialog> {
               trailing: const Icon(Icons.calendar_today),
               onTap: pick,
             ),
+            const Divider(height: 18),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'ข้อมูลเพิ่มเติม (ไม่บังคับ)',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                ),
+              ),
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    controller: yieldCtl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'ผลผลิตที่คาด/เก็บได้',
+                    ),
+                    validator: _nonNegative,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    value: yieldUnit,
+                    decoration: const InputDecoration(labelText: 'หน่วย'),
+                    items: const ['กก.', 'ตัน', 'ขีด']
+                        .map((x) => DropdownMenuItem(value: x, child: Text(x)))
+                        .toList(),
+                    onChanged: (v) => setState(() => yieldUnit = v ?? 'กก.'),
+                  ),
+                ),
+              ],
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                targetHarvest == null
+                    ? 'วันเก็บเกี่ยวเป้าหมาย: ยังไม่ได้กำหนด'
+                    : 'วันเก็บเกี่ยวเป้าหมาย: ${ThaiDate.format(targetHarvest!)}',
+              ),
+              trailing: targetHarvest == null
+                  ? const Icon(Icons.calendar_today)
+                  : IconButton(
+                      tooltip: 'ล้างวันเก็บเกี่ยวเป้าหมาย',
+                      icon: const Icon(Icons.clear, size: 18),
+                      onPressed: () => setState(() => targetHarvest = null),
+                    ),
+              onTap: pickTargetHarvest,
+            ),
+            TextFormField(
+              controller: budgetCtl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(labelText: 'งบประมาณรอบ (บาท)'),
+              validator: _nonNegative,
+            ),
           ],
         ),
       ),
@@ -412,8 +518,18 @@ class CycleFormDialogState extends State<CycleFormDialog> {
               'cropType': crop.text.trim(),
               'variety': variety.text.trim(),
               'plantingMethod': method.text.trim(),
-              'startDate': date.toIso8601String(),
+              'startDate': ThaiDate.toIsoDate(date),
               'status': status ?? 'active',
+              'yieldAmount': yieldCtl.text.trim().isEmpty
+                  ? null
+                  : double.tryParse(yieldCtl.text.trim()),
+              'yieldUnit': yieldCtl.text.trim().isEmpty ? null : yieldUnit,
+              'targetHarvestDate': targetHarvest == null
+                  ? null
+                  : ThaiDate.toIsoDate(targetHarvest!),
+              'budgetAmount': budgetCtl.text.trim().isEmpty
+                  ? null
+                  : double.tryParse(budgetCtl.text.trim()),
             });
         },
         child: const Text('บันทึก'),

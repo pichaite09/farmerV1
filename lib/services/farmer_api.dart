@@ -570,6 +570,17 @@ class FarmerApi {
         '/dashboard',
         query: {if (from != null) 'from': from, if (to != null) 'to': to},
       ).then(_map);
+  Future<String> productionCycleCsv(String cycleId) async {
+    final response = await client.get(
+      Uri.parse('$baseUrl/api/v1/reports/production-cycles/$cycleId/export'),
+      headers: {if (token != null) 'Authorization': 'Bearer $token'},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'ส่งออกข้อมูลไม่สำเร็จ');
+    }
+    return utf8.decode(response.bodyBytes);
+  }
+
   Future<Map<String, dynamic>> report(
     String kind, {
     Map<String, String>? query,

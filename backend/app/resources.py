@@ -29,7 +29,7 @@ def locked_cycle(db, ident, item_id):
 def plot_out(p): return PlotOut.model_validate(p)
 def cycle_out(db, c):
     p = db.get(Plot, c.plot_id)
-    return CycleOut.model_validate({'id': c.id, 'name': c.name, 'plot_id': c.plot_id, 'plot_name': p.name, 'crop_type': c.crop_type, 'variety': c.variety or '', 'planting_method': c.planting_method, 'start_date': c.start_date, 'status': c.status, 'created_at': c.created_at, 'updated_at': c.updated_at})
+    return CycleOut.model_validate({'id': c.id, 'name': c.name, 'plot_id': c.plot_id, 'plot_name': p.name, 'crop_type': c.crop_type, 'variety': c.variety or '', 'planting_method': c.planting_method, 'start_date': c.start_date, 'status': c.status, 'yield_amount': c.yield_amount, 'yield_unit': c.yield_unit, 'target_harvest_date': c.target_harvest_date, 'budget_amount': c.budget_amount, 'created_at': c.created_at, 'updated_at': c.updated_at})
 def activity_out(a): return ActivityOut.model_validate(a)
 
 @router.get('/plots', response_model=list[PlotOut])
@@ -38,13 +38,21 @@ def list_plots(limit: int=Query(50), offset: int=Query(0), identity=Depends(farm
     return [plot_out(x) for x in db.scalars(select(Plot).where(Plot.owner_id==u.id).order_by(Plot.name, Plot.id).limit(limit).offset(offset))]
 @router.post('/plots', status_code=201, response_model=PlotOut)
 def create_plot(body: PlotCreate, identity=Depends(farmer_session), db: Session=Depends(get_db)):
-    p=Plot(owner_id=identity_user(identity).id, **body.model_dump(exclude={'image_url'})); db.add(p); db.commit(); db.refresh(p); return plot_out(p)
+    u=identity_user(identity)
+    if body.id is not None:
+        existing=db.get(Plot, body.id)
+        if existing is not None:
+            if existing.owner_id!=u.id: raise HTTPException(409,'Resource id conflict')
+            return plot_out(existing)
+    data=body.model_dump(exclude={'image_url','id'})
+    if body.id is not None: data['id']=body.id
+    p=Plot(owner_id=u.id, **data); db.add(p); db.commit(); db.refresh(p); return plot_out(p)
 @router.get('/plots/{item_id}', response_model=PlotOut)
 def get_plot(item_id: uuid.UUID, identity=Depends(farmer_session), db: Session=Depends(get_db)): return plot_out(owned(db,Plot,identity_user(identity),item_id))
 @router.patch('/plots/{item_id}', response_model=PlotOut)
 def update_plot(item_id: uuid.UUID, body: PlotPatch, identity=Depends(farmer_session), db: Session=Depends(get_db)):
     p=owned(db,Plot,identity_user(identity),item_id)
-    for k,v in body.model_dump(exclude_unset=True, exclude={'image_url'}).items(): setattr(p,k,v)
+    for k,v in body.model_dump(exclude_unset=True, exclude={'image_url','id'}).items(): setattr(p,k,v)
     db.commit(); db.refresh(p); return plot_out(p)
 @router.delete('/plots/{item_id}', status_code=204)
 def delete_plot(item_id: uuid.UUID, identity=Depends(farmer_session), db: Session=Depends(get_db)):
@@ -82,9 +90,17 @@ def list_activities(limit: int=Query(50), offset: int=Query(0), cycle_id: uuid.U
     return [activity_out(x) for x in db.scalars(q.order_by(desc(Activity.date),desc(Activity.id)).limit(limit).offset(offset))]
 @router.post('/activities', status_code=201, response_model=ActivityOut)
 def create_activity(body: ActivityCreate, identity=Depends(farmer_session), db: Session=Depends(get_db)):
-    u=identity_user(identity); c=locked_cycle(db,u,body.cycle_id)
+    u=identity_user(identity)
+    if body.id is not None:
+        existing=db.get(Activity, body.id)
+        if existing is not None:
+            if existing.owner_id!=u.id: raise HTTPException(409,'Resource id conflict')
+            return activity_out(existing)
+    c=locked_cycle(db,u,body.cycle_id)
     if c.status=='completed': raise HTTPException(409,'Cycle is completed')
-    a=Activity(owner_id=u.id, **body.model_dump(exclude={'complete_cycle','image_url'})); db.add(a)
+    data=body.model_dump(exclude={'complete_cycle','image_url','id'})
+    if body.id is not None: data['id']=body.id
+    a=Activity(owner_id=u.id, **data); db.add(a)
     if body.complete_cycle: c.status='completed'
     db.commit(); db.refresh(a); return activity_out(a)
 @router.get('/activities/{item_id}', response_model=ActivityOut)
@@ -93,7 +109,7 @@ def get_activity(item_id: uuid.UUID, identity=Depends(farmer_session), db: Sessi
 def update_activity(item_id: uuid.UUID, body: ActivityPatch, identity=Depends(farmer_session), db: Session=Depends(get_db)):
     u=identity_user(identity); a=owned(db,Activity,u,item_id); c=locked_cycle(db,u,a.cycle_id)
     if c.status=='completed': raise HTTPException(409,'Cycle is completed')
-    changes=body.model_dump(exclude_unset=True, exclude={'image_url'})
+    changes=body.model_dump(exclude_unset=True, exclude={'image_url','id'})
     if 'cycle_id' in changes and changes['cycle_id'] != a.cycle_id:
         owned(db,ProductionCycle,u,changes['cycle_id'])
         raise HTTPException(409, 'Moving an activity between cycles is not supported')

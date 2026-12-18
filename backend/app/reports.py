@@ -1,6 +1,8 @@
+import csv
+import io
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, Response
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -43,6 +45,16 @@ def dashboard(frm:date|None=Query(None,alias='from'),to:date|None=Query(None),id
         if x.type=='expense': bycat[x.category]=bycat.get(x.category,Decimal('0'))+x.amount
     if fuel_spend: bycat['น้ำมันเชื้อเพลิง']=bycat.get('น้ำมันเชื้อเพลิง',Decimal('0'))+fuel_spend
     return {'plots':len(plots),'totalArea':sum((x.area for x in plots),Decimal('0')),'activeCycles':len(active),'income':income,'expense':expense,'profit':income-expense,'fuelSpend':fuel_spend,'expenseByCategory':[{'category':k,'amount':v} for k,v in bycat.items()],'recentTasks':[{'id':x.id,'name':x.name,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'dueDate':x.due_date,'status':x.status,'description':x.description,'createdAt':x.created_at} for x in recent_tasks],'recentInspections':[{'id':x.id,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'cycleName':cycles_by_id.get(x.cycle_id).name if x.cycle_id in cycles_by_id else None,'inspectionDate':x.inspection_date,'overallStatus':x.overall_status,'notes':x.notes,'createdAt':x.created_at} for x in recent_inspections],'recentActivities':[{'id':x.id,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'type':x.type,'description':x.description,'date':x.date,'createdAt':x.created_at} for x in activities],'recentTransactions':[{'id':x.id,'type':x.type,'category':x.category,'item':x.item,'amount':x.amount,'date':x.date,'plotName':plot_name(x.cycle_id),'createdAt':x.created_at} for x in recent_tx],'recentFuelRecords':[{'id':x.id,'vehicleId':x.vehicle_id,'vehicleName':vehicles_by_id.get(x.vehicle_id,'ไม่พบยานพาหนะ'),'date':x.date,'fuelType':x.fuel_type,'amount':x.amount,'details':x.details} for x in fuel_rows]}
+def _ratio(value, base):
+    try:
+        b = Decimal(str(base))
+        if b <= 0:
+            return None
+        return float((Decimal(str(value)) / b).quantize(Decimal('0.01')))
+    except Exception:
+        return None
+
+
 @router.get('/reports/production-cycles/summary')
 def production_cycle_summary(frm:date|None=Query(None,alias='from'),to:date|None=Query(None),identity=Depends(farmer_session),db:Session=Depends(get_db)):
     bounds(frm,to)
@@ -52,7 +64,9 @@ def production_cycle_summary(frm:date|None=Query(None,alias='from'),to:date|None
         return []
 
     cycle_ids=[cycle.id for cycle in cycles]
-    plots={plot.id:plot.name for plot in db.scalars(select(Plot).where(Plot.owner_id==owner_id)).all()}
+    plot_rows=db.scalars(select(Plot).where(Plot.owner_id==owner_id)).all()
+    plots={plot.id:plot.name for plot in plot_rows}
+    plot_areas={plot.id:plot.area for plot in plot_rows}
 
     activities_query=select(Activity).where(Activity.owner_id==owner_id,Activity.cycle_id.in_(cycle_ids))
     if frm is not None:
@@ -81,7 +95,6 @@ def production_cycle_summary(frm:date|None=Query(None,alias='from'),to:date|None
     transactions_query=select(Transaction).where(
         Transaction.owner_id==owner_id,
         Transaction.cycle_id.in_(cycle_ids),
-        Transaction.fuel_record_id.is_(None),
     )
     if frm is not None:
         transactions_query=transactions_query.where(Transaction.date>=frm)
@@ -102,15 +115,21 @@ def production_cycle_summary(frm:date|None=Query(None,alias='from'),to:date|None
     for cycle in cycles:
         tasks=tasks_by_cycle[cycle.id]
         totals=totals_by_cycle[cycle.id]
-        income=totals['income']; expense=totals['expense']
+        income=totals['income']; expense=totals['expense']; profit=income-expense
+        area=plot_areas.get(cycle.plot_id)
         summaries.append({
             'cycleId':cycle.id,
             'plotId':cycle.plot_id,
             'plotName':plots.get(cycle.plot_id),
+            'plotArea':area,
             'cycleName':cycle.name,
             'startDate':cycle.start_date,
             'endDate':None,
             'status':cycle.status,
+            'yieldAmount':cycle.yield_amount,
+            'yieldUnit':cycle.yield_unit,
+            'targetHarvestDate':cycle.target_harvest_date,
+            'budgetAmount':cycle.budget_amount,
             'activities':activities_by_cycle[cycle.id],
             'activityCount':len(activities_by_cycle[cycle.id]),
             'tasks':tasks,
@@ -118,32 +137,135 @@ def production_cycle_summary(frm:date|None=Query(None,alias='from'),to:date|None
             'completedTaskCount':sum(task['status']=='completed' for task in tasks),
             'income':income,
             'expense':expense,
-            'profit':income-expense,
+            'profit':profit,
+            'costPerRai':_ratio(expense, area),
+            'incomePerRai':_ratio(income, area),
+            'profitPerRai':_ratio(profit, area),
+            'costPerUnit':_ratio(expense, cycle.yield_amount),
             'transactions':transactions_by_cycle[cycle.id],
         })
     return summaries
 
+
+@router.get('/reports/production-cycles/{cycle_id}/export')
+def export_production_cycle(cycle_id: UUID, identity=Depends(farmer_session), db:Session=Depends(get_db)):
+    owner_id=user(identity).id
+    cycle=db.scalar(select(ProductionCycle).where(ProductionCycle.id==cycle_id, ProductionCycle.owner_id==owner_id))
+    if cycle is None:
+        raise HTTPException(404, 'Resource not found')
+    plot=db.get(Plot, cycle.plot_id)
+    activities=db.scalars(select(Activity).where(Activity.owner_id==owner_id, Activity.cycle_id==cycle.id).order_by(Activity.date, Activity.id)).all()
+    tasks=db.scalars(select(Task).where(Task.owner_id==owner_id, Task.cycle_id==cycle.id).order_by(Task.due_date, Task.id)).all()
+    txs=db.scalars(select(Transaction).where(Transaction.owner_id==owner_id, Transaction.cycle_id==cycle.id).order_by(Transaction.date, Transaction.id)).all()
+    inspections=db.scalars(select(FieldInspection).where(FieldInspection.owner_id==owner_id, FieldInspection.cycle_id==cycle.id).order_by(FieldInspection.inspection_date, FieldInspection.id)).all()
+    income=sum((x.amount for x in txs if x.type=='income'), Decimal('0'))
+    expense=sum((x.amount for x in txs if x.type=='expense'), Decimal('0'))
+    profit=income-expense
+    area=plot.area if plot else None
+    buf=io.StringIO()
+    w=csv.writer(buf)
+    w.writerow(['ข้อมูลรอบการผลิต'])
+    w.writerow(['ชื่อรอบ', cycle.name])
+    w.writerow(['แปลง', plot.name if plot else ''])
+    w.writerow(['พืช', cycle.crop_type, 'สายพันธุ์', cycle.variety or '', 'วิธีปลูก', cycle.planting_method])
+    w.writerow(['วันเริ่ม', cycle.start_date.isoformat(), 'สถานะ', cycle.status])
+    w.writerow(['วันเก็บเกี่ยวเป้าหมาย', cycle.target_harvest_date.isoformat() if cycle.target_harvest_date else ''])
+    w.writerow(['ผลผลิต', cycle.yield_amount if cycle.yield_amount is not None else '', cycle.yield_unit or ''])
+    w.writerow(['งบประมาณ', cycle.budget_amount if cycle.budget_amount is not None else ''])
+    w.writerow(['รายรับ', income, 'รายจ่าย', expense, 'กำไร', profit])
+    w.writerow(['ต้นทุนต่อไร่', _ratio(expense, area) or '', 'รายได้ต่อไร่', _ratio(income, area) or '', 'กำไรต่อไร่', _ratio(profit, area) or ''])
+    w.writerow([])
+    w.writerow(['กิจกรรม'])
+    w.writerow(['วันที่', 'ประเภท', 'รายละเอียด'])
+    for x in activities:
+        w.writerow([x.date.isoformat(), x.type, x.description or ''])
+    w.writerow([])
+    w.writerow(['ตารางงาน'])
+    w.writerow(['กำหนด', 'ชื่องาน', 'สถานะ', 'รายละเอียด'])
+    for x in tasks:
+        w.writerow([x.due_date.isoformat(), x.name, x.status, x.description or ''])
+    w.writerow([])
+    w.writerow(['รายการเงิน'])
+    w.writerow(['วันที่', 'ประเภท', 'หมวดหมู่', 'รายการ', 'จำนวนเงิน'])
+    for x in txs:
+        w.writerow([x.date.isoformat(), x.type, x.category, x.item, x.amount])
+    w.writerow([])
+    w.writerow(['ตรวจแปลง'])
+    w.writerow(['วันที่ตรวจ', 'สถานะ', 'หมายเหตุ', 'คำแนะนำ'])
+    for x in inspections:
+        w.writerow([x.inspection_date.isoformat(), x.overall_status, x.notes or '', x.recommendation or ''])
+    return Response(
+        content='\ufeff' + buf.getvalue(),
+        media_type='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="cycle-{cycle.id}.csv"'},
+    )
+
+
 @router.get('/reports/finance')
 def finance(frm:date|None=Query(None,alias='from'),to:date|None=Query(None),cycle_id:UUID|None=None,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     bounds(frm,to)
-    q=select(Transaction).where(Transaction.owner_id==user(identity).id)
+    owner_id=user(identity).id
+    q=select(Transaction).where(Transaction.owner_id==owner_id)
     if frm:q=q.where(Transaction.date>=frm)
     if to:q=q.where(Transaction.date<=to)
     if cycle_id:q=q.where(Transaction.cycle_id==cycle_id)
-    rows=db.scalars(q).all(); income=sum((x.amount for x in rows if x.type=='income'),Decimal('0')); expense=sum((x.amount for x in rows if x.type=='expense'),Decimal('0'))
+    rows=db.scalars(q).all()
+    fuel_rows=[]
+    if cycle_id is None:
+        fq=select(FuelRecord).where(FuelRecord.owner_id==owner_id, FuelRecord.transaction_id.is_(None))
+        if frm:fq=fq.where(FuelRecord.date>=frm)
+        if to:fq=fq.where(FuelRecord.date<=to)
+        fuel_rows=db.scalars(fq).all()
+    income=sum((x.amount for x in rows if x.type=='income'),Decimal('0'))
+    expense=sum((x.amount for x in rows if x.type=='expense'),Decimal('0')) + sum((x.amount for x in fuel_rows),Decimal('0'))
     bycat={};bycycle={}
     for x in rows:
-        k=x.category;bycat[k]=bycat.get(k,Decimal('0'))+x.amount
-        ck=str(x.cycle_id) if x.cycle_id else None;bycycle[ck]=bycycle.get(ck,Decimal('0'))+x.amount
+        if x.type!='expense': continue
+        bycat[x.category]=bycat.get(x.category,Decimal('0'))+x.amount
+        ck=str(x.cycle_id) if x.cycle_id else None
+        bycycle[ck]=bycycle.get(ck,Decimal('0'))+x.amount
+    if fuel_rows:
+        fuel_total=sum((x.amount for x in fuel_rows),Decimal('0'))
+        bycat['น้ำมันเชื้อเพลิง']=bycat.get('น้ำมันเชื้อเพลิง',Decimal('0'))+fuel_total
+        bycycle[None]=bycycle.get(None,Decimal('0'))+fuel_total
     return {'income':income,'expense':expense,'profit':income-expense,'byCategory':[{'category':k,'amount':v} for k,v in bycat.items()],'byCycle':[{'cycleId':k,'amount':v} for k,v in bycycle.items()]}
+
+
 @router.get('/reports/fuel')
 def fuel(frm:date|None=Query(None,alias='from'),to:date|None=Query(None),vehicle_id:UUID|None=None,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     bounds(frm,to)
-    q=select(FuelRecord).where(FuelRecord.owner_id==user(identity).id)
+    owner_id=user(identity).id
+    q=select(FuelRecord).where(FuelRecord.owner_id==owner_id)
     if frm:q=q.where(FuelRecord.date>=frm)
     if to:q=q.where(FuelRecord.date<=to)
     if vehicle_id:q=q.where(FuelRecord.vehicle_id==vehicle_id)
-    rows=db.scalars(q).all(); bv={};bt={}
+    rows=db.scalars(q).all(); bv={};bt={};by_vehicle_rows={}
     for x in rows:
-        bv[str(x.vehicle_id)]=bv.get(str(x.vehicle_id),Decimal('0'))+x.amount;bt[x.fuel_type]=bt.get(x.fuel_type,Decimal('0'))+x.amount
-    return {'totalAmount':sum((x.amount for x in rows),Decimal('0')),'byVehicle':[{'vehicleId':k,'amount':v} for k,v in bv.items()],'byFuelType':[{'fuelType':k,'amount':v} for k,v in bt.items()]}
+        bv[str(x.vehicle_id)]=bv.get(str(x.vehicle_id),Decimal('0'))+x.amount
+        bt[x.fuel_type]=bt.get(x.fuel_type,Decimal('0'))+x.amount
+        by_vehicle_rows.setdefault(x.vehicle_id,[]).append(x)
+    total_liters=sum((x.liters for x in rows if x.liters is not None),Decimal('0'))
+    total_distance=Decimal('0')
+    by_vehicle=[]
+    for vid,xs in by_vehicle_rows.items():
+        odos=[x.odometer for x in xs if x.odometer is not None]
+        distance=(max(odos)-min(odos)) if len(odos)>=2 else Decimal('0')
+        liters=sum((x.liters for x in xs if x.liters is not None),Decimal('0'))
+        kmpl=(distance/liters) if distance>0 and liters>0 else None
+        if distance>0: total_distance+=distance
+        by_vehicle.append({
+            'vehicleId':str(vid),
+            'amount':bv[str(vid)],
+            'liters':liters,
+            'distanceKm':distance,
+            'kmPerLiter':float(kmpl.quantize(Decimal('0.01'))) if kmpl is not None else None,
+        })
+    avg=(total_distance/total_liters) if total_distance>0 and total_liters>0 else None
+    return {
+        'totalAmount':sum((x.amount for x in rows),Decimal('0')),
+        'totalLiters':total_liters,
+        'totalDistanceKm':total_distance,
+        'averageKmPerLiter':float(avg.quantize(Decimal('0.01'))) if avg is not None else None,
+        'byVehicle':by_vehicle,
+        'byFuelType':[{'fuelType':k,'amount':v} for k,v in bt.items()],
+    }

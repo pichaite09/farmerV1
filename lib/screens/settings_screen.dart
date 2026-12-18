@@ -474,10 +474,7 @@ class _SettingsState extends State<SettingsScreen> {
                     (v) => ListTile(
                       title: Text(v),
                       trailing: IconButton(
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: kRed,
-                        ),
+                        icon: const Icon(Icons.delete_outline, color: kRed),
                         onPressed: () =>
                             _put(e.key, e.value.where((z) => z != v).toList()),
                       ),

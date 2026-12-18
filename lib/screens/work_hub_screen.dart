@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +7,7 @@ import '../models/api_models.dart';
 import '../providers/active_cycle.dart';
 import '../providers/completeness_provider.dart';
 import '../services/api_session.dart';
+import '../services/farmer_api.dart';
 import '../utils/thai_date.dart';
 import '../widgets/farmer_ui.dart';
 import '../widgets/quick_form.dart';
@@ -454,6 +456,17 @@ class _WorkHubScreenState extends State<WorkHubScreen>
     const totalChecks = 5;
     final done = totalChecks - missing.length;
     final active = c.status == 'active';
+    final target = c.targetHarvestDate ?? s?.targetHarvestDate;
+    int? targetDays;
+    if (target != null) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      targetDays = DateTime(
+        target.year,
+        target.month,
+        target.day,
+      ).difference(today).inDays;
+    }
     return FarmerCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Column(
@@ -522,6 +535,24 @@ class _WorkHubScreenState extends State<WorkHubScreen>
             children: [
               _infoPill('เริ่ม ${ThaiDate.format(c.startDate)}'),
               if (age >= 0) _infoPill('อายุ $age วัน'),
+              if (target != null)
+                _infoPill(
+                  targetDays == null
+                      ? 'เก็บเกี่ยวเป้าหมาย ${ThaiDate.format(target)}'
+                      : targetDays >= 0
+                      ? 'เก็บเกี่ยวเป้าหมาย ${ThaiDate.format(target)} · อีก $targetDays วัน'
+                      : 'เลยกำหนดเก็บเกี่ยว ${ThaiDate.format(target)} · ${-targetDays} วัน',
+                  bg: targetDays != null && targetDays < 0
+                      ? kRedSoft
+                      : kAmberSoft,
+                  fg: targetDays != null && targetDays < 0 ? kRed : kAmberInk,
+                ),
+              if (c.yieldAmount != null)
+                _infoPill(
+                  'ผลผลิต ${_workNum.format(c.yieldAmount)} ${c.yieldUnit ?? ''}',
+                ),
+              if (c.budgetAmount != null)
+                _infoPill('งบ ${_workMoney(c.budgetAmount)} บาท'),
             ],
           ),
           const SizedBox(height: 10),
@@ -555,6 +586,29 @@ class _WorkHubScreenState extends State<WorkHubScreen>
               ),
             ],
           ),
+          if (s != null && (s.costPerRai != null || s.yieldAmount != null)) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 7,
+              runSpacing: 6,
+              children: [
+                if (s.costPerRai != null)
+                  _infoPill('ต้นทุน ${_workMoney(s.costPerRai)} บาท/ไร่'),
+                if (s.incomePerRai != null)
+                  _infoPill('รายได้ ${_workMoney(s.incomePerRai)} บาท/ไร่'),
+                if (s.profitPerRai != null)
+                  _infoPill('กำไร ${_workMoney(s.profitPerRai)} บาท/ไร่'),
+                if (s.yieldAmount != null)
+                  _infoPill(
+                    'ผลผลิต ${_workNum.format(s.yieldAmount)} ${s.yieldUnit ?? ''}',
+                  ),
+                if (s.costPerUnit != null)
+                  _infoPill(
+                    'ต้นทุน/หน่วย ${_workNum.format(s.costPerUnit)} บาท',
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [
@@ -608,21 +662,22 @@ class _WorkHubScreenState extends State<WorkHubScreen>
     );
   }
 
-  Widget _infoPill(String text) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-    decoration: BoxDecoration(
-      color: kGreen25,
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        fontSize: 10.8,
-        fontWeight: FontWeight.w600,
-        color: kMuted,
-      ),
-    ),
-  );
+  Widget _infoPill(String text, {Color bg = kGreen25, Color fg = kMuted}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 10.8,
+            fontWeight: FontWeight.w600,
+            color: fg,
+          ),
+        ),
+      );
 
   Widget _moneyTile(String label, String value, Color color, Color bg) =>
       Container(
@@ -827,6 +882,30 @@ class _WorkHubScreenState extends State<WorkHubScreen>
                     minimumSize: const Size.fromHeight(44),
                   ),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final api = context.read<ApiSession>().api;
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => _CycleReportDialog(
+                        bundle: b,
+                        api: api,
+                        inspectionCount: b.inspections.length,
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.ios_share_rounded, size: 17),
+                  label: const Text(
+                    'รายงานรอบ & ส่งออก CSV',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kInk,
+                    side: const BorderSide(color: kLine),
+                    minimumSize: const Size.fromHeight(42),
+                  ),
+                ),
               ],
             ),
           ),
@@ -851,4 +930,187 @@ class _TimelineItem {
     required this.trailing,
     required this.trailColor,
   });
+}
+
+class _CycleReportDialog extends StatefulWidget {
+  const _CycleReportDialog({
+    required this.bundle,
+    required this.api,
+    required this.inspectionCount,
+  });
+  final _WorkBundle bundle;
+  final FarmerApi api;
+  final int inspectionCount;
+
+  @override
+  State<_CycleReportDialog> createState() => _CycleReportDialogState();
+}
+
+class _CycleReportDialogState extends State<_CycleReportDialog> {
+  bool _busy = false;
+  bool _copied = false;
+
+  Future<void> _copyCsv() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final csv = await widget.api.productionCycleCsv(widget.bundle.cycle.id);
+      await Clipboard.setData(ClipboardData(text: csv));
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _copied = true;
+      });
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('คัดลอกข้อมูล CSV แล้ว — วางใน Excel หรือ LINE ได้'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text('ส่งออกข้อมูลไม่สำเร็จ: $e')),
+      );
+    }
+  }
+
+  Widget _row(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 118,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: kMuted, height: 1.4),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 12.6,
+              fontWeight: FontWeight.w700,
+              color: kInk,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final b = widget.bundle;
+    final c = b.cycle;
+    final s = b.summary;
+    final income = s?.income ?? 0;
+    final expense = s?.expense ?? 0;
+    final profit = s?.profit ?? (income - expense);
+    final target = c.targetHarvestDate ?? s?.targetHarvestDate;
+    final targetText = target == null
+        ? 'ไม่ได้กำหนด'
+        : '${ThaiDate.format(target)}'
+              '${() {
+                final now = DateTime.now();
+                final days = DateTime(target.year, target.month, target.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+                return days >= 0 ? ' (อีก $days วัน)' : ' (เลย ${-days} วัน)';
+              }()}';
+    return AlertDialog(
+      title: Text('รายงานรอบ • ${c.name}'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 320,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _row('ช่วงเวลา', 'เริ่ม ${ThaiDate.format(c.startDate)}'),
+              _row('สถานะ', _cycleStatusLabel(c.status)),
+              _row(
+                'แปลง',
+                '${c.plotName}${s?.plotArea == null ? '' : ' · ${_workNum.format(s!.plotArea)} ไร่'}',
+              ),
+              const Divider(height: 20),
+              _row('รายรับ', '${_workMoney(income)} บาท'),
+              _row('รายจ่าย', '${_workMoney(expense)} บาท'),
+              _row('กำไรสุทธิ', '${_workMoney(profit)} บาท'),
+              _row(
+                'ต้นทุนต่อไร่',
+                s?.costPerRai == null
+                    ? 'ยังไม่มีข้อมูล'
+                    : '${_workMoney(s!.costPerRai)} บาท/ไร่',
+              ),
+              _row(
+                'รายได้ต่อไร่',
+                s?.incomePerRai == null
+                    ? 'ยังไม่มีข้อมูล'
+                    : '${_workMoney(s!.incomePerRai)} บาท/ไร่',
+              ),
+              _row(
+                'ผลตอบแทนต่อไร่',
+                s?.profitPerRai == null
+                    ? 'ยังไม่มีข้อมูล'
+                    : '${_workMoney(s!.profitPerRai)} บาท/ไร่',
+              ),
+              _row(
+                'ผลผลิต',
+                c.yieldAmount == null
+                    ? 'ยังไม่ได้บันทึก'
+                    : '${_workNum.format(c.yieldAmount)} ${c.yieldUnit ?? ''}',
+              ),
+              _row(
+                'ต้นทุนต่อหน่วย',
+                s?.costPerUnit == null
+                    ? 'ต้องมีผลผลิตก่อน'
+                    : '${_workNum.format(s!.costPerUnit)} บาท',
+              ),
+              _row(
+                'งบประมาณ',
+                c.budgetAmount == null
+                    ? 'ไม่ได้กำหนด'
+                    : '${_workMoney(c.budgetAmount)} บาท',
+              ),
+              _row('เก็บเกี่ยวเป้าหมาย', targetText),
+              const Divider(height: 20),
+              _row(
+                'ความเคลื่อนไหว',
+                'กิจกรรม ${b.activities.length} · ตรวจแปลง ${widget.inspectionCount} · งาน ${b.tasks.length} · การเงิน ${b.transactions.length}',
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'ส่งออกข้อมูลของรอบนี้เป็น CSV (UTF-8 เปิดใน Excel ได้) เพื่อสำรองหรือส่งต่อ',
+                style: const TextStyle(
+                  fontSize: 11.4,
+                  color: kMuted,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('ปิด'),
+        ),
+        FilledButton.icon(
+          onPressed: _busy ? null : _copyCsv,
+          icon: _busy
+              ? const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(_copied ? Icons.check : Icons.copy_rounded, size: 17),
+          label: Text(_copied ? 'คัดลอกแล้ว' : 'คัดลอก CSV'),
+        ),
+      ],
+    );
+  }
 }

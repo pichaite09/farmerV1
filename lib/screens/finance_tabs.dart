@@ -682,6 +682,24 @@ class _FuelFinanceTabState extends State<FuelFinanceTab> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _InfoPill(
+                      icon: Icons.water_drop_outlined,
+                      label:
+                          'รวม ${_p2Money(_p2Double(b.report['totalLiters']))} ลิตร',
+                    ),
+                    _InfoPill(
+                      icon: Icons.speed_rounded,
+                      label: b.report['averageKmPerLiter'] == null
+                          ? 'กม./ลิตร: ยังคำนวณไม่ได้'
+                          : 'เฉลี่ย ${b.report['averageKmPerLiter']} กม./ลิตร',
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 10),
                 const Text(
                   'แยกตามยานพาหนะ',
@@ -709,6 +727,20 @@ class _FuelFinanceTabState extends State<FuelFinanceTab> {
                           icon: Icons.directions_car_outlined,
                         ),
                         title: Text(names[x['vehicleId']] ?? 'ไม่พบยานพาหนะ'),
+                        subtitle: Text(() {
+                          final parts = <String>[];
+                          final liters = _p2Double(x['liters']);
+                          if (liters > 0) {
+                            parts.add('${_p2Money(liters)} ลิตร');
+                          }
+                          final kmpl = x['kmPerLiter'];
+                          parts.add(
+                            kmpl == null
+                                ? 'ยังคำนวณ กม./ลิตร ไม่ได้'
+                                : '$kmpl กม./ลิตร',
+                          );
+                          return parts.join(' · ');
+                        }()),
                         trailing: Text(
                           '${_p2Money(_p2Double(x['amount']))} บาท',
                           style: const TextStyle(
@@ -754,6 +786,7 @@ class _FuelFinanceTabState extends State<FuelFinanceTab> {
                             Flexible(
                               child: Text(
                                 '${r.fuelType} • ${ThaiDate.format(r.date)}'
+                                '${r.liters == null ? '' : ' • ${_p2Num.format(r.liters)} ลิตร'}'
                                 '${r.odometer == null ? '' : ' • ${_p2Num.format(r.odometer)} กม.'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -807,5 +840,36 @@ class _FuelFinanceTabState extends State<FuelFinanceTab> {
         ],
       );
     },
+  );
+}
+
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: kGreen25,
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: kLine),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: kGreen700),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.2,
+            fontWeight: FontWeight.w700,
+            color: kText,
+          ),
+        ),
+      ],
+    ),
   );
 }

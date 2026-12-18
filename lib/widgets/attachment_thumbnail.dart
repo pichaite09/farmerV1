@@ -39,27 +39,27 @@ class _AttachmentThumbnailState extends State<AttachmentThumbnail> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.hasData && snapshot.data != null) {
-            return ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.memory(
-                snapshot.data!,
-                width: widget.size,
-                height: widget.size,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _placeholder(),
-              ),
-            );
-          }
-          return _placeholder();
-        },
-      );
+    future: _future,
+    builder: (context, snapshot) {
+      if (snapshot.hasData && snapshot.data != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(
+            snapshot.data!,
+            width: widget.size,
+            height: widget.size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => _placeholder(),
+          ),
+        );
+      }
+      return _placeholder();
+    },
+  );
 
   Widget _placeholder() => SizedBox(
-        width: widget.size,
-        height: widget.size,
-        child: const CircleAvatar(child: Icon(Icons.eco)),
-      );
+    width: widget.size,
+    height: widget.size,
+    child: const CircleAvatar(child: Icon(Icons.eco)),
+  );
 }

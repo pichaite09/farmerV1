@@ -64,8 +64,17 @@ def list_field_inspections(
 @router.post('/field-inspections', status_code=201, response_model=FieldInspectionOut)
 def create_field_inspection(body: FieldInspectionCreate, identity=Depends(farmer_session), db: Session = Depends(get_db)):
     owner = user(identity)
+    if body.id is not None:
+        existing = db.get(FieldInspection, body.id)
+        if existing is not None:
+            if existing.owner_id != owner.id:
+                raise HTTPException(409, 'Resource id conflict')
+            return out(db, existing)
     validate_parent_links(db, owner, body.plot_id, body.cycle_id)
-    row = FieldInspection(owner_id=owner.id, **body.model_dump())
+    data = body.model_dump(exclude={'id'})
+    if body.id is not None:
+        data['id'] = body.id
+    row = FieldInspection(owner_id=owner.id, **data)
     db.add(row)
     sync_follow_up_task(db, row)
     db.commit()

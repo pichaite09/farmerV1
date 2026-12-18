@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
+import 'package:image_picker/image_picker.dart';
 import '../utils/thai_date.dart';
+import '../utils/uuid.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
 import '../services/offline_queue.dart' show OfflineQueuedException;
@@ -408,6 +410,8 @@ class _TxDialogState extends State<_TxDialog> {
   bool saving = false;
   bool _draftRestored = false;
   bool _savedAny = false;
+  bool _showReceipt = false;
+  List<XFile> files = [];
   String? _itemError, _amountError, _categoryError;
 
   @override
@@ -517,6 +521,8 @@ class _TxDialogState extends State<_TxDialog> {
       _amountError = null;
       _categoryError = null;
       _draftRestored = false;
+      files = [];
+      _showReceipt = false;
     });
   }
 
@@ -533,7 +539,9 @@ class _TxDialogState extends State<_TxDialog> {
       return;
     }
     setState(() => saving = true);
+    final targetId = widget.transaction?.id ?? newUuidV4();
     final b = {
+      if (widget.transaction == null) 'id': targetId,
       'type': type,
       'category': category,
       'item': itemText,
@@ -542,12 +550,26 @@ class _TxDialogState extends State<_TxDialog> {
       'cycleId': cycle,
     };
     final messenger = ScaffoldMessenger.of(context);
+    final a = context.read<ApiSession>().api;
     try {
-      final a = context.read<ApiSession>().api;
       if (widget.transaction == null) {
         await a.createTransaction(b);
       } else {
         await a.updateTransaction(widget.transaction!.id, b);
+      }
+      var uploadNote = '';
+      if (files.isNotEmpty) {
+        try {
+          await a.uploadAttachments(
+            parentType: 'transaction',
+            parentId: targetId,
+            files: files,
+          );
+        } on OfflineQueuedException {
+          uploadNote = ' • รูปเข้าคิวอัปโหลด';
+        } catch (_) {
+          uploadNote = ' • แนบรูปไม่สำเร็จ';
+        }
       }
       await _draft.clear();
       _savedAny = true;
@@ -560,7 +582,7 @@ class _TxDialogState extends State<_TxDialog> {
             ? 'บันทึกรายการแล้ว'
             : 'อัปเดตรายการแล้ว',
         subtitle:
-            '${type == 'income' ? 'รายรับ' : 'รายจ่าย'} • ${_money(n)} บาท\n${category ?? ''}${cyc == null ? ' • ไม่ระบุรอบ' : ' • ${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}',
+            '${type == 'income' ? 'รายรับ' : 'รายจ่าย'} • ${_money(n)} บาท\n${category ?? ''}${cyc == null ? ' • ไม่ระบุรอบ' : ' • ${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}$uploadNote',
         canContinue: widget.transaction == null,
       );
       if (!mounted) return;
@@ -570,13 +592,29 @@ class _TxDialogState extends State<_TxDialog> {
         Navigator.pop(context, true);
       }
     } on OfflineQueuedException {
+      var queuedPhotos = 0;
+      for (final f in files) {
+        try {
+          await a.uploadAttachment(
+            parentType: 'transaction',
+            parentId: targetId,
+            file: f,
+          );
+        } on OfflineQueuedException {
+          queuedPhotos++;
+        } catch (_) {}
+      }
       await _draft.clear();
       _savedAny = true;
       if (!mounted) return;
       Navigator.pop(context, true);
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('ออฟไลน์: บันทึกรายการเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์'),
+        SnackBar(
+          content: Text(
+            files.isEmpty
+                ? 'ออฟไลน์: บันทึกรายการเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์'
+                : 'ออฟไลน์: บันทึกรายการและรูป $queuedPhotos รูปเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์',
+          ),
         ),
       );
     } catch (e) {
@@ -678,8 +716,8 @@ class _TxDialogState extends State<_TxDialog> {
         onContextTap: _pickCycle,
         submitLabel: isEdit ? 'บันทึกการแก้ไข' : 'บันทึกรายการ',
         footerCaption: isEdit
-            ? null
-            : 'ผูกกับรอบปัจจุบันอัตโนมัติ · แตะแถบด้านบนเพื่อเปลี่ยน',
+            ? 'แนบใบเสร็จ/หลักฐานเพิ่มได้ · ออฟไลน์จะเก็บเข้าคิวให้'
+            : 'ผูกกับรอบปัจจุบันอัตโนมัติ · แนบใบเสร็จได้ในฟอร์ม (ออฟไลน์เข้าคิวให้)',
         saving: saving,
         onSubmit: _save,
         onBack: () => Navigator.pop(c, _savedAny ? true : null),
@@ -759,6 +797,74 @@ class _TxDialogState extends State<_TxDialog> {
                 setState(() => date = d);
                 _touchDraft();
               },
+            ),
+          ),
+          QuickExpander(
+            title: 'แนบใบเสร็จ / หลักฐาน',
+            subtitle: files.isEmpty
+                ? 'รูปภาพ (ไม่บังคับ · ออฟไลน์เข้าคิวให้)'
+                : 'เลือกรูปแล้ว ${files.length} รูป',
+            expanded: _showReceipt,
+            onToggle: () => setState(() => _showReceipt = !_showReceipt),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await ImagePicker().pickMultiImage(
+                        imageQuality: 70,
+                        maxWidth: 1200,
+                      );
+                      if (picked.isNotEmpty) {
+                        setState(() {
+                          files = [...files, ...picked];
+                          _showReceipt = true;
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.photo_library, size: 17),
+                    label: Text(
+                      files.isEmpty ? 'เลือกจากคลัง' : 'เลือกแล้ว',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final file = await ImagePicker().pickImage(
+                        source: ImageSource.camera,
+                        imageQuality: 70,
+                        maxWidth: 1200,
+                      );
+                      if (file != null) {
+                        setState(() {
+                          files = [...files, file];
+                          _showReceipt = true;
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                    label: const Text(
+                      'ถ่ายรูป',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

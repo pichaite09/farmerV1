@@ -127,11 +127,7 @@ class _CycleSummaryCard extends StatelessWidget {
                 value: summary.income,
                 color: Color(0xFF0F7C51),
               ),
-              _Amount(
-                label: 'รายจ่าย',
-                value: summary.expense,
-                color: kRed,
-              ),
+              _Amount(label: 'รายจ่าย', value: summary.expense, color: kRed),
               _Amount(
                 label: 'กำไร/ขาดทุน',
                 value: summary.profit,
@@ -310,14 +306,22 @@ class _Amount extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
         ),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
             _summaryMoney(value),
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
           ),
         ),
       ],

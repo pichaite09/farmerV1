@@ -468,7 +468,7 @@ class FuelFormDialog extends StatefulWidget {
 
 class FuelFormDialogState extends State<FuelFormDialog> {
   static const _draftKey = 'fuel';
-  late TextEditingController amount, details, odometer;
+  late TextEditingController amount, details, odometer, liters, price;
   late final DraftWriter _draft;
   late DateTime date;
   String? vehicle;
@@ -477,7 +477,8 @@ class FuelFormDialogState extends State<FuelFormDialog> {
   bool _showDetails = false;
   bool _draftRestored = false;
   bool _savedAny = false;
-  String? _amountError, _odoError;
+  String? _amountError, _odoError, _litersError, _priceError;
+  bool _amountAuto = false;
   List<FuelRecord> _records = const [];
   double? _prevOdo;
   DateTime? _prevDate;
@@ -493,6 +494,12 @@ class FuelFormDialogState extends State<FuelFormDialog> {
     odometer = TextEditingController(
       text: r?.odometer == null ? '' : _fuelNum.format(r!.odometer),
     );
+    liters = TextEditingController(
+      text: r?.liters == null ? '' : _fuelNum.format(r!.liters),
+    );
+    price = TextEditingController(
+      text: r?.pricePerLiter == null ? '' : _fuelNum.format(r!.pricePerLiter),
+    );
     date = r?.date ?? DateTime.now();
     final preferredVehicle = r?.vehicleId ?? widget.initialVehicleId;
     vehicle = widget.vehicles.any((v) => v.id == preferredVehicle)
@@ -504,6 +511,8 @@ class FuelFormDialogState extends State<FuelFormDialog> {
       amount.addListener(_touchDraft);
       details.addListener(_touchDraft);
       odometer.addListener(_touchDraft);
+      liters.addListener(_touchDraft);
+      price.addListener(_touchDraft);
       _restoreDraft();
     }
     _loadPrevious();
@@ -550,6 +559,8 @@ class FuelFormDialogState extends State<FuelFormDialog> {
       }
       amount.text = (d['amount'] as String?) ?? '';
       odometer.text = (d['odometer'] as String?) ?? '';
+      liters.text = (d['liters'] as String?) ?? '';
+      price.text = (d['price'] as String?) ?? '';
       details.text = (d['details'] as String?) ?? '';
       date = DateTime.tryParse((d['date'] as String?) ?? '') ?? date;
       _showDetails = d['showDetails'] == true || _showDetails;
@@ -565,11 +576,15 @@ class FuelFormDialogState extends State<FuelFormDialog> {
       amount.removeListener(_touchDraft);
       details.removeListener(_touchDraft);
       odometer.removeListener(_touchDraft);
+      liters.removeListener(_touchDraft);
+      price.removeListener(_touchDraft);
       _draft.dispose();
     }
     amount.dispose();
     details.dispose();
     odometer.dispose();
+    liters.dispose();
+    price.dispose();
     super.dispose();
   }
 
@@ -578,12 +593,28 @@ class FuelFormDialogState extends State<FuelFormDialog> {
     'fuel': fuel,
     'amount': amount.text,
     'odometer': odometer.text,
+    'liters': liters.text,
+    'price': price.text,
     'details': details.text,
     'date': date.toIso8601String(),
     'showDetails': _showDetails,
   };
 
   void _touchDraft() => _draft.schedule(_draftMap);
+
+  void _recalcVolume() {
+    final l = double.tryParse(liters.text.trim());
+    final p = double.tryParse(price.text.trim());
+    if (l != null && p != null && l > 0 && p > 0) {
+      final value = l * p;
+      if (amount.text.trim().isEmpty || _amountAuto) {
+        amount.text = value == value.roundToDouble()
+            ? value.toStringAsFixed(0)
+            : value.toStringAsFixed(2);
+        _amountAuto = true;
+      }
+    }
+  }
 
   Future<void> _pickVehicle() async {
     if (widget.vehicles.length < 2) return;
@@ -625,9 +656,14 @@ class FuelFormDialogState extends State<FuelFormDialog> {
     setState(() {
       amount.clear();
       odometer.clear();
+      liters.clear();
+      price.clear();
       details.clear();
       _amountError = null;
       _odoError = null;
+      _litersError = null;
+      _priceError = null;
+      _amountAuto = false;
       _draftRestored = false;
       _showDetails = false;
       date = DateTime.now();
@@ -639,13 +675,31 @@ class FuelFormDialogState extends State<FuelFormDialog> {
     final n = double.tryParse(amount.text.trim());
     final odoText = odometer.text.trim().replaceAll(',', '');
     final odo = odoText.isEmpty ? null : double.tryParse(odoText);
+    final litersText = liters.text.trim();
+    final litersVal = double.tryParse(litersText);
+    final priceText = price.text.trim();
+    final priceVal = double.tryParse(priceText);
     setState(() {
       _amountError = (n == null || n <= 0) ? 'กรอกจำนวนเงินมากกว่า 0' : null;
       _odoError = (odoText.isNotEmpty && (odo == null || odo < 0))
           ? 'เลขไมล์ต้องเป็นตัวเลขไม่ติดลบ'
           : null;
+      _litersError =
+          (litersText.isNotEmpty && (litersVal == null || litersVal <= 0))
+          ? 'กรอกปริมาณมากกว่า 0'
+          : null;
+      _priceError =
+          (priceText.isNotEmpty && (priceVal == null || priceVal <= 0))
+          ? 'กรอกราคาต่อลิตรมากกว่า 0'
+          : null;
     });
-    if (vehicle == null || _amountError != null || _odoError != null) return;
+    if (vehicle == null ||
+        _amountError != null ||
+        _odoError != null ||
+        _litersError != null ||
+        _priceError != null) {
+      return;
+    }
     setState(() => saving = true);
     final b = {
       'vehicleId': vehicle,
@@ -654,6 +708,8 @@ class FuelFormDialogState extends State<FuelFormDialog> {
       'amount': n,
       'details': details.text.trim().isEmpty ? null : details.text.trim(),
       'odometer': odo,
+      'liters': litersText.isEmpty ? null : litersVal,
+      'pricePerLiter': priceText.isEmpty ? null : priceVal,
     };
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -677,7 +733,7 @@ class FuelFormDialogState extends State<FuelFormDialog> {
             ? 'บันทึกการเติมน้ำมันแล้ว'
             : 'อัปเดตบันทึกแล้ว',
         subtitle:
-            '${vName ?? ''} • ${_fuelNum.format(n)} บาท${odo == null ? '' : ' • ${_fuelNum.format(odo)} กม.'}\n$fuel • ${ThaiDate.format(date)}',
+            '${vName ?? ''} • ${_fuelNum.format(n)} บาท${odo == null ? '' : ' • ${_fuelNum.format(odo)} กม.'}${litersVal == null ? '' : ' • ${_fuelNum.format(litersVal)} ลิตร'}\n$fuel • ${ThaiDate.format(date)}',
         canContinue: widget.record == null,
       );
       if (!mounted) return;
@@ -774,6 +830,64 @@ class FuelFormDialogState extends State<FuelFormDialog> {
               controller: amount,
               errorText: _amountError,
               label: 'จำนวนเงิน (บาท)',
+              onChanged: (_) => _amountAuto = false,
+            ),
+          ),
+          QuickSection(
+            label: 'ปริมาณและราคา',
+            hint: 'ไม่บังคับ',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: liters,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'ปริมาณ',
+                          suffixText: 'ลิตร',
+                          errorText: _litersError,
+                        ),
+                        onChanged: (_) => setState(_recalcVolume),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        controller: price,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'ราคาต่อลิตร',
+                          suffixText: 'บาท',
+                          errorText: _priceError,
+                        ),
+                        onChanged: (_) => setState(_recalcVolume),
+                      ),
+                    ),
+                  ],
+                ),
+                if ((double.tryParse(liters.text.trim()) ?? 0) > 0 &&
+                    (double.tryParse(price.text.trim()) ?? 0) > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 2),
+                    child: Text(
+                      'ลิตร × ราคา/ลิตร = ${_fuelNum.format((double.tryParse(liters.text.trim()) ?? 0) * (double.tryParse(price.text.trim()) ?? 0))} บาท'
+                      '${_amountAuto ? ' (กรอกจำนวนเงินให้แล้ว)' : ''}',
+                      style: const TextStyle(
+                        fontSize: 11.3,
+                        fontWeight: FontWeight.w600,
+                        color: kMuted,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           QuickSection(

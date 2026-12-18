@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils/thai_date.dart';
+import '../utils/uuid.dart';
 import 'package:provider/provider.dart';
 import '../models/api_models.dart';
 import '../services/api_session.dart';
@@ -268,6 +269,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
   bool saving = false;
   bool _savedAny = false;
   String? _typeError;
+  List<XFile> files = [];
 
   @override
   void initState() {
@@ -360,6 +362,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       date = DateTime.now();
       _typeError = null;
       _draftRestored = false;
+      files = [];
     });
   }
 
@@ -371,7 +374,9 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       return;
     }
     if (cycleId == null) return;
+    final targetId = widget.activity?.id ?? newUuidV4();
     final payload = <String, dynamic>{
+      if (widget.activity == null) 'id': targetId,
       'cycleId': cycleId,
       'type': type,
       'description': description.text.trim(),
@@ -383,12 +388,26 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
       _typeError = null;
     });
     final messenger = ScaffoldMessenger.of(context);
+    final api = context.read<ApiSession>().api;
     try {
-      final api = context.read<ApiSession>().api;
       if (widget.activity == null) {
         await api.createActivity(payload);
       } else {
         await api.updateActivity(widget.activity!.id, payload);
+      }
+      var uploadNote = '';
+      if (files.isNotEmpty) {
+        try {
+          await api.uploadAttachments(
+            parentType: 'activity',
+            parentId: targetId,
+            files: files,
+          );
+        } on OfflineQueuedException {
+          uploadNote = ' • รูปเข้าคิวอัปโหลด';
+        } catch (_) {
+          uploadNote = ' • แนบรูปไม่สำเร็จ';
+        }
       }
       await _draft.clear();
       _savedAny = true;
@@ -401,7 +420,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ? 'บันทึกกิจกรรมแล้ว'
             : 'อัปเดตกิจกรรมแล้ว',
         subtitle:
-            '${cyc == null ? '' : '${cyc.plotName} • ${cyc.name}\n'}$type • ${ThaiDate.format(date)}',
+            '${cyc == null ? '' : '${cyc.plotName} • ${cyc.name}\n'}$type • ${ThaiDate.format(date)}$uploadNote',
         canContinue: widget.activity == null,
       );
       if (!mounted) return;
@@ -411,14 +430,28 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
         Navigator.pop(context, true);
       }
     } on OfflineQueuedException {
+      var queuedPhotos = 0;
+      for (final f in files) {
+        try {
+          await api.uploadAttachment(
+            parentType: 'activity',
+            parentId: targetId,
+            file: f,
+          );
+        } on OfflineQueuedException {
+          queuedPhotos++;
+        } catch (_) {}
+      }
       await _draft.clear();
       _savedAny = true;
       if (!mounted) return;
       Navigator.pop(context, true);
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'ออฟไลน์: บันทึกกิจกรรมเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์',
+            files.isEmpty
+                ? 'ออฟไลน์: บันทึกกิจกรรมเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์'
+                : 'ออฟไลน์: บันทึกกิจกรรมและรูป $queuedPhotos รูปเข้าคิวแล้ว จะซิงค์เมื่อออนไลน์',
           ),
         ),
       );
@@ -460,7 +493,7 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
             ? 'บันทึกกิจกรรม'
             : 'บันทึกการแก้ไข',
         footerCaption: widget.activity == null
-            ? 'แนบรูปได้หลังบันทึก · ถ้าออฟไลน์จะเก็บเข้าคิวให้'
+            ? 'แนบรูปได้ในฟอร์ม · ถ้าออฟไลน์จะเก็บเข้าคิวให้ทั้งหมด'
             : null,
         saving: saving,
         onSubmit: _submit,
@@ -525,13 +558,84 @@ class ActivityFormDialogState extends State<ActivityFormDialog> {
               setState(() => _showDetails = !_showDetails);
               _touchDraft();
             },
-            child: TextFormField(
-              controller: description,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'คำอธิบาย',
-                hintText: 'เช่น ใส่ปุ๋ยสูตร 46-0-0 อัตรา 25 กก./ไร่',
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: description,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'คำอธิบาย',
+                    hintText: 'เช่น ใส่ปุ๋ยสูตร 46-0-0 อัตรา 25 กก./ไร่',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  files.isEmpty
+                      ? 'รูปภาพ (ไม่บังคับ · เก็บเข้าคิวได้ตอนออฟไลน์)'
+                      : 'เลือกรูปแล้ว ${files.length} รูป',
+                  style: const TextStyle(
+                    fontSize: 11.4,
+                    fontWeight: FontWeight.w600,
+                    color: kMuted,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await ImagePicker().pickMultiImage(
+                            imageQuality: 70,
+                            maxWidth: 1200,
+                          );
+                          if (picked.isNotEmpty) {
+                            setState(() => files = [...files, ...picked]);
+                          }
+                        },
+                        icon: const Icon(Icons.photo_library, size: 17),
+                        label: Text(
+                          files.isEmpty ? 'เลือกจากคลัง' : 'เลือกแล้ว',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final file = await ImagePicker().pickImage(
+                            source: ImageSource.camera,
+                            imageQuality: 70,
+                            maxWidth: 1200,
+                          );
+                          if (file != null) {
+                            setState(() => files = [...files, file]);
+                          }
+                        },
+                        icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                        label: const Text(
+                          'ถ่ายรูป',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
           Material(

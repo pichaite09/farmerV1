@@ -85,9 +85,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 4),
                       Text(
                         'จัดการฟาร์มของคุณให้ง่ายขึ้น',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: kMuted,
-                        ),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.copyWith(color: kMuted),
                       ),
                       const SizedBox(height: 24),
                       Align(

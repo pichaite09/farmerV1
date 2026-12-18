@@ -204,6 +204,8 @@ void main() {
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), 'เมล็ดพันธุ์ข้าว');
     await tester.enterText(fields.at(1), '1500');
+    await tester.ensureVisible(find.text('เมล็ดพันธุ์'));
+    await tester.pump();
     await tester.tap(find.text('เมล็ดพันธุ์'));
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'บันทึกรายการ'));
@@ -270,7 +272,7 @@ void main() {
 
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '500');
-    await tester.enterText(fields.at(1), '12500');
+    await tester.enterText(fields.at(3), '12500');
     await tester.pump();
     expect(find.textContaining('น้อยกว่าครั้งก่อน'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'บันทึกการเติมน้ำมัน'));

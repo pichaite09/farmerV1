@@ -48,7 +48,7 @@ def _push_key(value: str, name: str) -> str:
         raise ValueError(f'{name} must be valid base64url text')
     return value
 class PlotCreate(APIModel):
-    name:str;area:Decimal;soil:str|None=None;image_url:str|None=None
+    id:uuid.UUID|None=None;name:str;area:Decimal;soil:str|None=None;image_url:str|None=None
     @field_validator('name','soil')
     @classmethod
     def text(cls,v):
@@ -71,10 +71,16 @@ class PlotPatch(PlotCreate):
     def ppos(cls,v):
         if v is not None and v<=0:raise ValueError('must be greater than 0')
         return v
+    @field_validator('id')
+    @classmethod
+    def no_id_change(cls,v):
+        if v is not None:raise ValueError('id cannot be changed')
+        return v
 class PlotOut(APIModel):
     id:uuid.UUID;name:str;area:Decimal;soil:str|None;image_url:str|None;created_at:datetime;updated_at:datetime
 class CycleCreate(APIModel):
     name:str;plot_id:uuid.UUID;crop_type:str;variety:str;planting_method:str;start_date:DateType;status:str='active'
+    yield_amount:Decimal|None=None;yield_unit:str|None=None;target_harvest_date:DateType|None=None;budget_amount:Decimal|None=None
     @field_validator('name','crop_type','variety','planting_method')
     @classmethod
     def rt(cls,v):
@@ -85,12 +91,24 @@ class CycleCreate(APIModel):
     def cv(cls,v):
         if v not in ('active','completed'):raise ValueError('invalid status')
         return v
+    @field_validator('yield_amount','budget_amount')
+    @classmethod
+    def nonneg(cls,v):
+        if v is not None and v<0:raise ValueError('must be >= 0')
+        return v
+    @field_validator('yield_unit')
+    @classmethod
+    def unit(cls,v):
+        if v is None:return v
+        if not v.strip():raise ValueError('must not be blank')
+        return v.strip()[:30]
 class CyclePatch(CycleCreate):
     name:str|None=None;plot_id:uuid.UUID|None=None;crop_type:str|None=None;variety:str|None=None;planting_method:str|None=None;start_date:DateType|None=None;status:str|None=None
 class CycleOut(APIModel):
     id:uuid.UUID;name:str;plot_id:uuid.UUID;plot_name:str;crop_type:str;variety:str;planting_method:str;start_date:DateType;status:str;created_at:datetime;updated_at:datetime
+    yield_amount:Decimal|None=None;yield_unit:str|None=None;target_harvest_date:DateType|None=None;budget_amount:Decimal|None=None
 class ActivityCreate(APIModel):
-    cycle_id:uuid.UUID;type:str;description:str|None=None;date:DateType;image_url:str|None=None;complete_cycle:bool=False
+    id:uuid.UUID|None=None;cycle_id:uuid.UUID;type:str;description:str|None=None;date:DateType;image_url:str|None=None;complete_cycle:bool=False
     @field_validator('type')
     @classmethod
     def at(cls,v):
@@ -107,6 +125,7 @@ class ActivityOut(APIModel):
     id:uuid.UUID;cycle_id:uuid.UUID;type:str;description:str|None;date:DateType;created_at:datetime;image_url:str|None
 
 class FieldInspectionCreate(APIModel):
+    id: uuid.UUID | None = None
     plot_id: uuid.UUID
     cycle_id: uuid.UUID | None = None
     inspection_date: DateType
@@ -159,19 +178,19 @@ class FieldInspectionOut(APIModel):
     updated_at: datetime
 
 class FuelLink(APIModel):
-    vehicle_id:uuid.UUID;fuel_type:str;odometer:Decimal|None=None
+    vehicle_id:uuid.UUID;fuel_type:str;odometer:Decimal|None=None;liters:Decimal|None=None;price_per_liter:Decimal|None=None
     @field_validator('fuel_type')
     @classmethod
     def fl(cls,v):
         if not v.strip():raise ValueError('must not be blank')
         return v.strip()
-    @field_validator('odometer')
+    @field_validator('odometer','liters','price_per_liter')
     @classmethod
     def od(cls,v):
         if v is not None and v<0:raise ValueError('must be >= 0')
         return v
 class TransactionCreate(APIModel):
-    type:str;category:str;item:str;amount:Decimal;date:DateType;cycle_id:uuid.UUID|None=None;fuel:FuelLink|None=None
+    id:uuid.UUID|None=None;type:str;category:str;item:str;amount:Decimal;date:DateType;cycle_id:uuid.UUID|None=None;fuel:FuelLink|None=None
     @field_validator('type')
     @classmethod
     def tt(cls,v):
@@ -189,6 +208,11 @@ class TransactionCreate(APIModel):
         return v.quantize(Decimal('0.01'))
 class TransactionPatch(TransactionCreate):
     type:str|None=None;category:str|None=None;item:str|None=None;amount:Decimal|None=None;date:DateType|None=None;cycle_id:uuid.UUID|None=None;fuel:FuelLink|None=None
+    @field_validator('id')
+    @classmethod
+    def no_id_change(cls,v):
+        if v is not None:raise ValueError('id cannot be changed')
+        return v
 class TransactionOut(APIModel):
     id:uuid.UUID;type:str;category:str;item:str;amount:Decimal;date:DateType;cycle_id:uuid.UUID|None;fuel_record_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
 class VehicleCreate(APIModel):
@@ -203,8 +227,8 @@ class VehiclePatch(VehicleCreate):
 class VehicleOut(APIModel):
     id:uuid.UUID;name:str;category:str;license_plate:str|None;color:str|None;details:str|None;created_at:datetime;updated_at:datetime
 class FuelCreate(APIModel):
-    vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None=None;odometer:Decimal|None=None
-    @field_validator('amount','odometer')
+    vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None=None;odometer:Decimal|None=None;liters:Decimal|None=None;price_per_liter:Decimal|None=None
+    @field_validator('amount','odometer','liters','price_per_liter')
     @classmethod
     def nn(cls,v):
         if v is not None and v<0:raise ValueError('must be >= 0')
@@ -212,7 +236,7 @@ class FuelCreate(APIModel):
 class FuelPatch(FuelCreate):
     vehicle_id:uuid.UUID|None=None;date:DateType|None=None;fuel_type:str|None=None;amount:Decimal|None=None
 class FuelOut(APIModel):
-    id:uuid.UUID;vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None;odometer:Decimal|None;transaction_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
+    id:uuid.UUID;vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None;odometer:Decimal|None;liters:Decimal|None=None;price_per_liter:Decimal|None=None;transaction_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
 class TaskCreate(APIModel):
     name:str;cycle_id:uuid.UUID;due_date:DateType;status:str='pending';description:str|None=None
     @field_validator('name')

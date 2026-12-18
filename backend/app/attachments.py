@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, settings
 from app.main import farmer_session
-from app.models import Activity, Attachment, FieldInspection, Plot, ProductionCycle, Task
+from app.models import Activity, Attachment, FieldInspection, Plot, ProductionCycle, Task, Transaction
 
 router = APIRouter(prefix='/api/v1')
 MAX_SIZE = 10 * 1024 * 1024
@@ -74,8 +74,10 @@ def _parent(db: Session, parent_type: str, parent_id: uuid.UUID, user_id: uuid.U
         parent = db.scalar(select(FieldInspection).where(FieldInspection.id == parent_id, FieldInspection.owner_id == user_id))
     elif parent_type == 'task':
         parent = db.scalar(select(Task).where(Task.id == parent_id, Task.owner_id == user_id))
+    elif parent_type == 'transaction':
+        parent = db.scalar(select(Transaction).where(Transaction.id == parent_id, Transaction.owner_id == user_id))
     else:
-        raise HTTPException(422, 'parentType must be plot, activity, field_inspection, or task')
+        raise HTTPException(422, 'parentType must be plot, activity, field_inspection, task, or transaction')
     if parent is None:
         _not_found()
     return parent

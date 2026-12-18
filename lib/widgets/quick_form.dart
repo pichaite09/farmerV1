@@ -445,12 +445,14 @@ class QuickAmountField extends StatelessWidget {
     this.validator,
     this.label = 'จำนวนเงิน',
     this.errorText,
+    this.onChanged,
   });
 
   final TextEditingController controller;
   final String? Function(String?)? validator;
   final String label;
   final String? errorText;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) => TextFormField(
@@ -458,6 +460,7 @@ class QuickAmountField extends StatelessWidget {
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
     validator: validator,
+    onChanged: onChanged,
     style: const TextStyle(
       fontSize: 26,
       fontWeight: FontWeight.w800,

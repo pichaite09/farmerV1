@@ -154,6 +154,9 @@ class ProductionCycle {
       plantingMethod,
       status;
   final DateTime startDate;
+  final double? yieldAmount, budgetAmount;
+  final String? yieldUnit;
+  final DateTime? targetHarvestDate;
   const ProductionCycle({
     required this.id,
     required this.name,
@@ -164,6 +167,10 @@ class ProductionCycle {
     required this.plantingMethod,
     required this.startDate,
     required this.status,
+    this.yieldAmount,
+    this.yieldUnit,
+    this.targetHarvestDate,
+    this.budgetAmount,
   });
   factory ProductionCycle.fromJson(Map<String, dynamic> j) => ProductionCycle(
     id: _s(_j(j, 'id')),
@@ -175,6 +182,14 @@ class ProductionCycle {
     plantingMethod: _s(_j(j, 'plantingMethod')),
     startDate: _date(_j(j, 'startDate')),
     status: _s(_j(j, 'status')),
+    yieldAmount: _j(j, 'yieldAmount') == null ? null : _n(_j(j, 'yieldAmount')),
+    yieldUnit: _j(j, 'yieldUnit')?.toString(),
+    targetHarvestDate: _j(j, 'targetHarvestDate') == null
+        ? null
+        : _date(_j(j, 'targetHarvestDate')),
+    budgetAmount: _j(j, 'budgetAmount') == null
+        ? null
+        : _n(_j(j, 'budgetAmount')),
   );
 }
 
@@ -256,7 +271,7 @@ class FuelRecord {
   final double amount;
   final DateTime date;
   final String? details;
-  final double? odometer;
+  final double? odometer, liters, pricePerLiter;
   const FuelRecord({
     required this.id,
     required this.vehicleId,
@@ -265,6 +280,8 @@ class FuelRecord {
     required this.amount,
     this.details,
     this.odometer,
+    this.liters,
+    this.pricePerLiter,
   });
   factory FuelRecord.fromJson(Map<String, dynamic> j) => FuelRecord(
     id: _s(_j(j, 'id')),
@@ -274,6 +291,10 @@ class FuelRecord {
     amount: _n(_j(j, 'amount')),
     details: _j(j, 'details')?.toString(),
     odometer: _j(j, 'odometer') == null ? null : _n(_j(j, 'odometer')),
+    liters: _j(j, 'liters') == null ? null : _n(_j(j, 'liters')),
+    pricePerLiter: _j(j, 'pricePerLiter') == null
+        ? null
+        : _n(_j(j, 'pricePerLiter')),
   );
 }
 
@@ -375,6 +396,10 @@ class ProductionCycleSummary {
   final DateTime? endDate;
   final int activityCount, taskCount, completedTaskCount;
   final double income, expense, profit;
+  final double? plotArea, yieldAmount, budgetAmount;
+  final String? yieldUnit;
+  final DateTime? targetHarvestDate;
+  final double? costPerRai, incomePerRai, profitPerRai, costPerUnit;
   final List<CycleSummaryActivity> activities;
   final List<CycleSummaryTask> tasks;
   final List<CycleSummaryTransaction> transactions;
@@ -394,6 +419,15 @@ class ProductionCycleSummary {
     required this.activities,
     required this.tasks,
     required this.transactions,
+    this.plotArea,
+    this.yieldAmount,
+    this.yieldUnit,
+    this.targetHarvestDate,
+    this.budgetAmount,
+    this.costPerRai,
+    this.incomePerRai,
+    this.profitPerRai,
+    this.costPerUnit,
   });
   factory ProductionCycleSummary.fromJson(Map<String, dynamic> j) {
     List<Map<String, dynamic>> rows(String key) {
@@ -423,6 +457,27 @@ class ProductionCycleSummary {
         'activities',
       ).map(CycleSummaryActivity.fromJson).toList(),
       tasks: rows('tasks').map(CycleSummaryTask.fromJson).toList(),
+      plotArea: _j(j, 'plotArea') == null ? null : _n(_j(j, 'plotArea')),
+      yieldAmount: _j(j, 'yieldAmount') == null
+          ? null
+          : _n(_j(j, 'yieldAmount')),
+      yieldUnit: _j(j, 'yieldUnit')?.toString(),
+      targetHarvestDate: _j(j, 'targetHarvestDate') == null
+          ? null
+          : _date(_j(j, 'targetHarvestDate')),
+      budgetAmount: _j(j, 'budgetAmount') == null
+          ? null
+          : _n(_j(j, 'budgetAmount')),
+      costPerRai: _j(j, 'costPerRai') == null ? null : _n(_j(j, 'costPerRai')),
+      incomePerRai: _j(j, 'incomePerRai') == null
+          ? null
+          : _n(_j(j, 'incomePerRai')),
+      profitPerRai: _j(j, 'profitPerRai') == null
+          ? null
+          : _n(_j(j, 'profitPerRai')),
+      costPerUnit: _j(j, 'costPerUnit') == null
+          ? null
+          : _n(_j(j, 'costPerUnit')),
       transactions: rows('transactions')
           .map(CycleSummaryTransaction.fromJson)
           .where((x) => x.fuelRecordId == null)

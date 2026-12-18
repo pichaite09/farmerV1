@@ -244,7 +244,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                         child: ListView.separated(
                           padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                           itemCount: items.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 10),
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
                           itemBuilder: (_, index) {
                             final item = items[index];
                             final read =

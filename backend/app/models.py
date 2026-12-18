@@ -73,6 +73,10 @@ class ProductionCycle(Base):
     planting_method: Mapped[str] = mapped_column(String(200))
     start_date: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(16), default='active')
+    yield_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    yield_unit: Mapped[str | None] = mapped_column(String(30))
+    target_harvest_date: Mapped[date | None] = mapped_column(Date)
+    budget_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -86,7 +90,7 @@ class Vehicle(Base):
     id: Mapped[uuid.UUID]=mapped_column(primary_key=True,default=uuid.uuid4);owner_id: Mapped[uuid.UUID]=mapped_column(ForeignKey('users.id',ondelete='RESTRICT'),index=True);name: Mapped[str]=mapped_column(String(200));category: Mapped[str]=mapped_column(String(200));license_plate: Mapped[str|None]=mapped_column(String(100));color: Mapped[str|None]=mapped_column(String(100));details: Mapped[str|None]=mapped_column(Text);created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now());updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now(),onupdate=func.now())
 class FuelRecord(Base):
     __tablename__='fuel_records'
-    id: Mapped[uuid.UUID]=mapped_column(primary_key=True,default=uuid.uuid4);owner_id: Mapped[uuid.UUID]=mapped_column(ForeignKey('users.id',ondelete='RESTRICT'),index=True);vehicle_id: Mapped[uuid.UUID]=mapped_column(ForeignKey('vehicles.id',ondelete='RESTRICT'));date: Mapped[date]=mapped_column(Date);fuel_type: Mapped[str]=mapped_column(String(100));amount: Mapped[Decimal]=mapped_column(Numeric(14,2));details: Mapped[str|None]=mapped_column(Text);odometer: Mapped[Decimal|None]=mapped_column(Numeric(14,2));transaction_id: Mapped[uuid.UUID|None]=mapped_column(ForeignKey('transactions.id',ondelete='CASCADE'),unique=True);created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now());updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now(),onupdate=func.now())
+    id: Mapped[uuid.UUID]=mapped_column(primary_key=True,default=uuid.uuid4);owner_id: Mapped[uuid.UUID]=mapped_column(ForeignKey('users.id',ondelete='RESTRICT'),index=True);vehicle_id: Mapped[uuid.UUID]=mapped_column(ForeignKey('vehicles.id',ondelete='RESTRICT'));date: Mapped[date]=mapped_column(Date);fuel_type: Mapped[str]=mapped_column(String(100));amount: Mapped[Decimal]=mapped_column(Numeric(14,2));details: Mapped[str|None]=mapped_column(Text);odometer: Mapped[Decimal|None]=mapped_column(Numeric(14,2));liters: Mapped[Decimal|None]=mapped_column(Numeric(12,2));price_per_liter: Mapped[Decimal|None]=mapped_column(Numeric(14,2));transaction_id: Mapped[uuid.UUID|None]=mapped_column(ForeignKey('transactions.id',ondelete='CASCADE'),unique=True);created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now());updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now(),onupdate=func.now())
 class Task(Base):
     __tablename__='tasks'
     __table_args__ = (CheckConstraint("status IN ('pending', 'in_progress', 'completed', 'cancelled')", name='tasks_status_valid'),)
