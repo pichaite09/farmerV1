@@ -269,15 +269,28 @@ def test_drone_task_creates_income_on_completion_and_reverts(client):
     assert bad_amount.status_code == 422
 
     created = client.post('/api/v1/tasks', headers=owner, json={
-        'name': 'บินโดรนแปลงนา 3', 'cycleId': cycle['id'], 'dueDate': '2026-12-20',
+        'name': 'บินโดรนแปลงนา 3', 'dueDate': '2026-12-20',
         'status': 'pending', 'kind': 'drone', 'areaRai': 12.5, 'amount': 3500,
     })
     assert created.status_code == 201, created.text
     task = created.json()
     assert task['kind'] == 'drone'
+    assert task['cycleId'] is None
     assert float(task['areaRai']) == 12.5
     assert float(task['amount']) == 3500
     assert task['incomeTransactionId'] is None
+
+    forced_no_cycle = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'บินโดรนไม่ผูก', 'cycleId': cycle['id'], 'dueDate': '2026-12-22',
+        'status': 'pending', 'kind': 'drone', 'areaRai': 3, 'amount': 900,
+    })
+    assert forced_no_cycle.status_code == 201, forced_no_cycle.text
+    assert forced_no_cycle.json()['cycleId'] is None
+    assert client.delete('/api/v1/tasks/' + forced_no_cycle.json()['id'], headers=owner).status_code == 204
+    regular_without_cycle = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'งานปกติไม่มีรอบ', 'dueDate': '2026-12-20', 'status': 'pending',
+    })
+    assert regular_without_cycle.status_code == 422
     task_id = task['id']
     assert client.get('/api/v1/transactions', headers=owner).json() == []
 
@@ -300,7 +313,7 @@ def test_drone_task_creates_income_on_completion_and_reverts(client):
     assert tx['item'] == 'บินโดรนแปลงนา 3'
     assert float(tx['amount']) == 3500
     assert tx['date'] == '2026-12-20'
-    assert tx['cycleId'] == cycle['id']
+    assert tx['cycleId'] is None
 
     edited = client.patch('/api/v1/tasks/' + task_id, headers=owner, json={
         'name': 'บินโดรนแปลงนา 4', 'amount': 4200, 'dueDate': '2026-12-21',

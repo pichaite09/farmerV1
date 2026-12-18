@@ -169,13 +169,26 @@ def list_tasks(limit:int=Query(50),offset:int=Query(0),cycle_id:uuid.UUID|None=Q
     return [task_out(db, x) for x in db.scalars(q.order_by(Task.due_date,Task.id).limit(limit).offset(offset))]
 @router.post('/tasks',status_code=201,response_model=TaskOut)
 def create_task(b:TaskCreate,identity=Depends(farmer_session),db:Session=Depends(get_db)):
-    u=user(identity);cycle(db,u,b.cycle_id);x=Task(owner_id=u.id,**b.model_dump());db.add(x);db.flush();sync_drone_task_income(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
+    u=user(identity); data=b.model_dump()
+    if b.kind=='drone':
+        data['cycle_id']=None
+    else:
+        if b.cycle_id is None: raise HTTPException(422,'cycle_id is required for regular tasks')
+        cycle(db,u,b.cycle_id)
+    x=Task(owner_id=u.id,**data);db.add(x);db.flush();sync_drone_task_income(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
 @router.get('/tasks/{i}',response_model=TaskOut)
 def get_task(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return task_out(db, owned(db,Task,user(identity),i))
 @router.patch('/tasks/{i}',response_model=TaskOut)
 def patch_task(i:uuid.UUID,b:TaskPatch,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     u=user(identity);x=owned(db,Task,u,i);ch=b.model_dump(exclude_unset=True)
-    if 'cycle_id' in ch:cycle(db,u,ch['cycle_id'])
+    new_kind=ch.get('kind',x.kind)
+    if new_kind=='drone':
+        ch['cycle_id']=None
+    elif 'cycle_id' in ch:
+        if ch['cycle_id'] is None: raise HTTPException(422,'cycle_id is required for regular tasks')
+        cycle(db,u,ch['cycle_id'])
+    elif x.cycle_id is None:
+        raise HTTPException(422,'cycle_id is required for regular tasks')
     for k,v in ch.items():setattr(x,k,v)
     db.flush()
     sync_drone_task_income(db,u,x)

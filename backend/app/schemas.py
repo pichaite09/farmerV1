@@ -243,7 +243,7 @@ class FuelPatch(FuelCreate):
 class FuelOut(APIModel):
     id:uuid.UUID;vehicle_id:uuid.UUID;date:DateType;fuel_type:str;amount:Decimal;details:str|None;odometer:Decimal|None;liters:Decimal|None=None;price_per_liter:Decimal|None=None;transaction_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
 class TaskCreate(APIModel):
-    name:str;cycle_id:uuid.UUID;due_date:DateType;status:str='pending';description:str|None=None
+    name:str;cycle_id:uuid.UUID|None=None;due_date:DateType;status:str='pending';description:str|None=None
     kind:str='general';area_rai:Decimal|None=None;amount:Decimal|None=None
     @field_validator('name')
     @classmethod
@@ -274,7 +274,7 @@ class TaskPatch(TaskCreate):
     name:str|None=None;cycle_id:uuid.UUID|None=None;due_date:DateType|None=None;status:str|None=None
     kind:str|None=None;area_rai:Decimal|None=None;amount:Decimal|None=None
 class TaskOut(APIModel):
-    id:uuid.UUID;name:str;cycle_id:uuid.UUID;due_date:DateType;status:str;description:str|None;created_at:datetime;updated_at:datetime
+    id:uuid.UUID;name:str;cycle_id:uuid.UUID|None=None;due_date:DateType;status:str;description:str|None;created_at:datetime;updated_at:datetime
     kind:str='general';area_rai:Decimal|None=None;amount:Decimal|None=None;income_transaction_id:uuid.UUID|None=None
     field_inspection_id: uuid.UUID | None = None
     is_automatic_follow_up: bool = False
