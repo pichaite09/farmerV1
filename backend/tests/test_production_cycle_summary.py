@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 PASSWORD = 'Production-summary-strong-password-42'
@@ -73,8 +74,8 @@ def test_summary_is_owner_scoped_and_separates_cycles_with_activity_tasks_and_to
     assert by_id[first['id']]['status'] == 'active'
     cycle_activities = by_id[first['id']]['activities']
     assert any(a['type'] == 'fertilize' for a in cycle_activities)
-    auto = next(a for a in cycle_activities if a.get('taskId') == task['id'])
-    assert auto['type'] == 'Done task'
+    auto = next(a for a in cycle_activities if a['type'] == 'Done task' and a['date'] == date.today().isoformat())
+    assert auto['description'] is None
     assert by_id[first['id']]['activityCount'] == 2
     assert by_id[first['id']]['taskCount'] == 2
     assert by_id[first['id']]['completedTaskCount'] == 1
