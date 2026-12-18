@@ -13,11 +13,14 @@ trap cleanup EXIT
 
 docker run --detach --name "$name" -e POSTGRES_USER=phase5 -e POSTGRES_PASSWORD="$password" \
   -e POSTGRES_DB=phase5 --network none postgres:16-alpine >/dev/null
-for _ in $(seq 1 30); do
-  docker exec "$name" pg_isready -U phase5 -d phase5 >/dev/null 2>&1 && break
+# Wait for the final server listening on TCP; during initdb the image runs a
+# temporary Unix-socket-only server that briefly satisfies pg_isready, which
+# then shuts down before the real database exists.
+for _ in $(seq 1 60); do
+  docker exec "$name" pg_isready -h 127.0.0.1 -p 5432 -U phase5 -d phase5 >/dev/null 2>&1 && break
   sleep 1
 done
-docker exec "$name" pg_isready -U phase5 -d phase5 >/dev/null
+docker exec "$name" pg_isready -h 127.0.0.1 -p 5432 -U phase5 -d phase5 >/dev/null
 
 docker exec -i "$name" psql -U phase5 -d phase5 <<'SQL'
 CREATE TABLE recovery_probe (id integer PRIMARY KEY, marker text NOT NULL);
