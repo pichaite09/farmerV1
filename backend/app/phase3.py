@@ -194,7 +194,7 @@ def create_task(b:TaskCreate,identity=Depends(farmer_session),db:Session=Depends
     else:
         if b.cycle_id is None: raise HTTPException(422,'cycle_id is required for regular tasks')
         cycle(db,u,b.cycle_id)
-    x=Task(owner_id=u.id,**data);db.add(x);db.flush();sync_drone_task_income(db,u,x);sync_task_activity(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
+    x=Task(owner_id=u.id,**data);db.add(x);db.flush();sync_drone_task_income(db,u,x);db.commit();db.refresh(x);return task_out(db, x)
 @router.get('/tasks/{i}',response_model=TaskOut)
 def get_task(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return task_out(db, owned(db,Task,user(identity),i))
 @router.patch('/tasks/{i}',response_model=TaskOut)
