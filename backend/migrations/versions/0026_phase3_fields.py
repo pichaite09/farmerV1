@@ -19,7 +19,7 @@ def upgrade():
     op.create_check_constraint(
         'attachments_parent_type_valid',
         'attachments',
-        "parent_type IN ('plot', 'activity', 'field_inspection', 'task', 'transaction')",
+        "parent_type IN ('plot', 'activity', 'field_inspection', 'task', 'announcement', 'transaction')",
     )
 
 
@@ -28,7 +28,7 @@ def downgrade():
     op.create_check_constraint(
         'attachments_parent_type_valid',
         'attachments',
-        "parent_type IN ('plot', 'activity', 'field_inspection', 'task')",
+        "parent_type IN ('plot', 'activity', 'field_inspection', 'task', 'announcement')",
     )
     op.drop_column('production_cycles', 'budget_amount')
     op.drop_column('production_cycles', 'target_harvest_date')
