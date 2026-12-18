@@ -71,7 +71,11 @@ def test_summary_is_owner_scoped_and_separates_cycles_with_activity_tasks_and_to
     assert by_id[first['id']]['plotName'] == 'North'
     assert by_id[first['id']]['cycleName'] == 'First'
     assert by_id[first['id']]['status'] == 'active'
-    assert by_id[first['id']]['activities'][0]['type'] == 'fertilize'
+    cycle_activities = by_id[first['id']]['activities']
+    assert any(a['type'] == 'fertilize' for a in cycle_activities)
+    auto = next(a for a in cycle_activities if a.get('taskId') == task['id'])
+    assert auto['type'] == 'Done task'
+    assert by_id[first['id']]['activityCount'] == 2
     assert by_id[first['id']]['taskCount'] == 2
     assert by_id[first['id']]['completedTaskCount'] == 1
     assert by_id[first['id']]['income'] == 100
