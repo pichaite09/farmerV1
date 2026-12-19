@@ -14,6 +14,7 @@ import '../widgets/completeness_actions.dart';
 import '../widgets/quick_form.dart';
 import 'completeness_screen.dart';
 import 'fuel_management_screen.dart' show showNewFuelDialog;
+import 'schedule_screen.dart' show showNewTaskDialog;
 import 'field_inspections_screen.dart' show showNewFieldInspectionDialog;
 import 'finance_screen.dart';
 import 'activities_screen.dart';
@@ -534,6 +535,13 @@ class _DashboardState extends State<DashboardScreen> {
           () => showNewFuelDialog(context),
         ),
         item(
+          Icons.airplanemode_active_rounded,
+          kBlueSoft,
+          kBlue,
+          'บินโดรน',
+          () => showNewTaskDialog(context, drone: true),
+        ),
+        item(
           Icons.fact_check_outlined,
           kGreenSoft,
           kGreen800,
@@ -815,11 +823,17 @@ class _DashboardState extends State<DashboardScreen> {
     } else {
       pill = due == null ? 'ไม่มีกำหนด' : _shortDate(due);
     }
+    final drone = _clean(t['kind']) == 'drone';
     final plot = _clean(t['plotName']);
-    final meta = [
-      if (plot.isNotEmpty) plot,
-      if (due != null) 'กำหนด ${_shortDate(due)}',
-    ].join(' · ');
+    final meta = drone
+        ? [
+            'บินโดรน ${_fmtNum(t['areaRai'])} ไร่ • ${_fmtNum(t['amount'])} บาท',
+            if (due != null) 'กำหนด ${_shortDate(due)}',
+          ].join(' · ')
+        : [
+            if (plot.isNotEmpty) plot,
+            if (due != null) 'กำหนด ${_shortDate(due)}',
+          ].join(' · ');
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () => _completeDashboardTask(t),
@@ -828,7 +842,12 @@ class _DashboardState extends State<DashboardScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _SquareIcon(icon: icon, bg: bg, fg: fg, size: 32),
+            _SquareIcon(
+              icon: drone ? Icons.airplanemode_active_rounded : icon,
+              bg: bg,
+              fg: fg,
+              size: 32,
+            ),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
@@ -1878,30 +1897,13 @@ class _DashboardState extends State<DashboardScreen> {
       }
       if (!mounted) return;
       _reloadData();
-      final next = await _postCompleteSheet(item, uploadMessage);
-      if (!mounted || next == null) return;
-      final cycleId = item['cycleId']?.toString();
-      final taskName = _clean(item['name']);
-      var added = false;
-      if (next == 'activity') {
-        added =
-            await showNewActivityDialog(
-              context,
-              initialCycleId: cycleId,
-              prefillDescription: taskName.isEmpty ? null : taskName,
-            ) ==
-            true;
-      } else if (next == 'finance') {
-        added =
-            await showNewTransactionDialog(
-              context,
-              initialCycleId: cycleId,
-              prefillItem: taskName.isEmpty ? null : taskName,
-              initialType: 'expense',
-            ) ==
-            true;
-      }
-      if (added && mounted) _reloadData();
+      final drone = _clean(item['kind']) == 'drone';
+      final msg = drone
+          ? 'ปิดงานแล้ว • เพิ่มรายรับ ${_fmtNum(item['amount'])} บาท$uploadMessage'
+          : 'ปิดงานแล้ว • บันทึกกิจกรรมอัตโนมัติแล้ว$uploadMessage';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -1909,90 +1911,6 @@ class _DashboardState extends State<DashboardScreen> {
         ).showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
       }
     }
-  }
-
-  Future<String?> _postCompleteSheet(
-    Map<String, dynamic> item,
-    String uploadMessage,
-  ) {
-    final name = _clean(item['name']);
-    return showModalBottomSheet<String>(
-      context: context,
-      builder: (sheet) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: const BoxDecoration(
-                  color: kGreenSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  color: kGreen800,
-                  size: 30,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'ปิดงานแล้ว',
-                style: TextStyle(
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.w800,
-                  color: kInk,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${name.isEmpty ? 'งาน' : name}$uploadMessage\nต้องการบันทึกกิจกรรมหรือค่าใช้จ่ายของงานนี้ต่อไหม',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12.2,
-                  color: kMuted,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.pop(sheet, 'activity'),
-                  icon: const Icon(Icons.eco_outlined, size: 18),
-                  label: const Text(
-                    'บันทึกกิจกรรมต่อ',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.pop(sheet, 'finance'),
-                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                  label: const Text(
-                    'บันทึกค่าใช้จ่ายต่อ',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 2),
-              TextButton(
-                onPressed: () => Navigator.pop(sheet),
-                child: const Text('เรียบร้อย'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<Map<String, dynamic>?> _completionDialog(

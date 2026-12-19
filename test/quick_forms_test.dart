@@ -197,15 +197,20 @@ void main() {
     // Submit with empty fields → validation errors, no request.
     await tester.tap(find.widgetWithText(FilledButton, 'บันทึกรายการ'));
     await tester.pump();
-    expect(find.text('กรอกชื่อรายการ'), findsOneWidget);
     expect(find.text('กรอกจำนวนเงินมากกว่า 0'), findsOneWidget);
+    expect(find.text('ชื่อรายการ'), findsNothing);
+    expect(find.text('รายละเอียดเพิ่มเติม'), findsOneWidget);
     expect(rec.bodiesFor('POST /api/v1/transactions'), isEmpty);
 
     final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'เมล็ดพันธุ์ข้าว');
-    await tester.enterText(fields.at(1), '1500');
-    await tester.ensureVisible(find.text('เมล็ดพันธุ์'));
-    await tester.pump();
+    expect(fields, findsAtLeast(2));
+    // 0 = amount, 1 = optional note (blank → category is used as item).
+    await tester.enterText(fields.at(0), '1500');
+    await tester.drag(
+      find.byType(SingleChildScrollView).last,
+      const Offset(0, -220),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('เมล็ดพันธุ์'));
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'บันทึกรายการ'));
@@ -215,7 +220,7 @@ void main() {
     final body = rec.bodiesFor('POST /api/v1/transactions').single;
     expect(body['type'], 'expense');
     expect(body['category'], 'เมล็ดพันธุ์');
-    expect(body['item'], 'เมล็ดพันธุ์ข้าว');
+    expect(body['item'], 'เมล็ดพันธุ์');
     expect(body['amount'], 1500);
     expect(body['cycleId'], 'c1');
     expect(body['date'], ThaiDate.toIsoDate(DateTime.now()));

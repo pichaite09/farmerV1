@@ -147,21 +147,23 @@ class _MainScreenState extends State<MainScreen> {
                     subtitle: 'เช็กลิสต์ 4 ข้อ',
                     onTap: () => Navigator.pop(sheetContext, 'inspection'),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () => Navigator.pop(sheetContext, 'task'),
-                  icon: const Icon(Icons.event_note_outlined, size: 17),
-                  label: const Text(
-                    'งาน / นัดหมาย',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  _QuickCaptureCard(
+                    icon: Icons.airplanemode_active_rounded,
+                    bg: kBlueSoft,
+                    fg: kBlue,
+                    title: 'บินโดรน',
+                    subtitle: 'ชื่อ · ไร่ · เงิน',
+                    onTap: () => Navigator.pop(sheetContext, 'drone'),
                   ),
-                ),
+                  _QuickCaptureCard(
+                    icon: Icons.event_note_outlined,
+                    bg: kGreenSoft,
+                    fg: kGreen800,
+                    title: 'งาน / นัดหมาย',
+                    subtitle: 'วางแผน · กำหนดส่ง',
+                    onTap: () => Navigator.pop(sheetContext, 'task'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -177,6 +179,8 @@ class _MainScreenState extends State<MainScreen> {
     if (choice == 'activity')
       saved = await showNewActivityDialog(context) == true;
     if (choice == 'task') saved = await showNewTaskDialog(context) == true;
+    if (choice == 'drone')
+      saved = await showNewTaskDialog(context, drone: true) == true;
     if (choice == 'inspection') {
       saved = await showNewFieldInspectionDialog(context) == true;
     }

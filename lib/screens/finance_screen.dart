@@ -412,7 +412,7 @@ class _TxDialogState extends State<_TxDialog> {
   bool _savedAny = false;
   bool _showReceipt = false;
   List<XFile> files = [];
-  String? _itemError, _amountError, _categoryError;
+  String? _amountError, _categoryError;
 
   @override
   void initState() {
@@ -424,7 +424,11 @@ class _TxDialogState extends State<_TxDialog> {
         ((initType == 'income' || initType == 'expense')
             ? initType!
             : 'expense');
-    item = TextEditingController(text: t?.item ?? widget.prefillItem ?? '');
+    item = TextEditingController(
+      text: t == null
+          ? (widget.prefillItem ?? '')
+          : (t.item == t.category ? '' : t.item),
+    );
     amount = TextEditingController(text: t == null ? '' : t.amount.toString());
     date = t?.date ?? DateTime.now();
     final preferredCycle = t?.cycleId ?? widget.initialCycleId;
@@ -517,7 +521,6 @@ class _TxDialogState extends State<_TxDialog> {
     setState(() {
       item.clear();
       amount.clear();
-      _itemError = null;
       _amountError = null;
       _categoryError = null;
       _draftRestored = false;
@@ -528,23 +531,23 @@ class _TxDialogState extends State<_TxDialog> {
 
   Future<void> _save() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final itemText = item.text.trim();
+    final noteText = item.text.trim();
     final n = double.tryParse(amount.text.trim());
     setState(() {
-      _itemError = itemText.isEmpty ? 'กรอกชื่อรายการ' : null;
       _amountError = (n == null || n <= 0) ? 'กรอกจำนวนเงินมากกว่า 0' : null;
-      _categoryError = category == null ? 'เลือกหมวดหมู่' : null;
+      _categoryError = category == null ? 'กรุณาเลือกประเภทรายการ' : null;
     });
-    if (_itemError != null || _amountError != null || _categoryError != null) {
+    if (_amountError != null || _categoryError != null) {
       return;
     }
+    final itemValue = noteText.isEmpty ? (category ?? 'รายการ') : noteText;
     setState(() => saving = true);
     final targetId = widget.transaction?.id ?? newUuidV4();
     final b = {
       if (widget.transaction == null) 'id': targetId,
       'type': type,
       'category': category,
-      'item': itemText,
+      'item': itemValue,
       'amount': n,
       'date': _day(date),
       'cycleId': cycle,
@@ -582,7 +585,7 @@ class _TxDialogState extends State<_TxDialog> {
             ? 'บันทึกรายการแล้ว'
             : 'อัปเดตรายการแล้ว',
         subtitle:
-            '${type == 'income' ? 'รายรับ' : 'รายจ่าย'} • ${_money(n)} บาท\n${category ?? ''}${cyc == null ? ' • ไม่ระบุรอบ' : ' • ${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}$uploadNote',
+            '${type == 'income' ? 'รายรับ' : 'รายจ่าย'} • ${_money(n)} บาท\n${category ?? ''}${itemValue == category ? '' : ' · $itemValue'}${cyc == null ? ' • ไม่ระบุรอบ' : ' • ${cyc.plotName} • ${cyc.name}'} • ${ThaiDate.format(date)}$uploadNote',
         canContinue: widget.transaction == null,
       );
       if (!mounted) return;
@@ -725,25 +728,6 @@ class _TxDialogState extends State<_TxDialog> {
           if (_draftRestored) QuickDraftBanner(onClear: () => _resetForm()),
           QuickSection(label: 'ประเภทรายการ', child: _typeSwitch()),
           QuickSection(
-            label: 'ชื่อรายการ',
-            hint: 'จำเป็น',
-            child: TextFormField(
-              controller: item,
-              textInputAction: TextInputAction.next,
-              maxLength: 80,
-              decoration: InputDecoration(
-                hintText: type == 'income'
-                    ? 'เช่น ขายข้าวเปลือก'
-                    : 'เช่น ปุ๋ยยูเรีย 46-0-0',
-                counterText: '',
-                errorText: _itemError,
-              ),
-              onChanged: (_) {
-                if (_itemError != null) setState(() => _itemError = null);
-              },
-            ),
-          ),
-          QuickSection(
             label: 'จำนวนเงิน',
             child: QuickAmountField(
               controller: amount,
@@ -752,8 +736,18 @@ class _TxDialogState extends State<_TxDialog> {
             ),
           ),
           QuickSection(
-            label: 'หมวดหมู่',
-            hint: '${xs.length} หมวด',
+            label: 'วันที่',
+            child: QuickDateChips(
+              value: date,
+              onChanged: (d) {
+                setState(() => date = d);
+                _touchDraft();
+              },
+            ),
+          ),
+          QuickSection(
+            label: 'เลือกประเภทรายการ',
+            hint: '${xs.length} หมวด · ใช้เป็นชื่อรายการให้เลย',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -790,13 +784,16 @@ class _TxDialogState extends State<_TxDialog> {
             ),
           ),
           QuickSection(
-            label: 'วันที่',
-            child: QuickDateChips(
-              value: date,
-              onChanged: (d) {
-                setState(() => date = d);
-                _touchDraft();
-              },
+            label: 'รายละเอียดเพิ่มเติม',
+            hint: 'ไม่บังคับ',
+            child: TextFormField(
+              controller: item,
+              textInputAction: TextInputAction.next,
+              maxLength: 80,
+              decoration: const InputDecoration(
+                hintText: 'เช่น ซื้อ 2 กระสอบ / จ่ายช่าง 3 วัน',
+                counterText: '',
+              ),
             ),
           ),
           QuickExpander(

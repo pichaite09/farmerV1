@@ -304,9 +304,10 @@ class FuelRecord {
 }
 
 class FarmerTask {
-  final String id, name, cycleId, status;
+  final String id, name, cycleId, status, kind;
   final DateTime dueDate;
-  final String? description, fieldInspectionId;
+  final String? description, fieldInspectionId, incomeTransactionId;
+  final double? areaRai, amount;
   final bool isAutomaticFollowUp;
   const FarmerTask({
     required this.id,
@@ -314,18 +315,28 @@ class FarmerTask {
     required this.cycleId,
     required this.dueDate,
     required this.status,
+    this.kind = 'general',
     this.description,
     this.fieldInspectionId,
+    this.incomeTransactionId,
+    this.areaRai,
+    this.amount,
     this.isAutomaticFollowUp = false,
   });
+  bool get isDrone => kind == 'drone';
+  bool get completed => status == 'completed';
   factory FarmerTask.fromJson(Map<String, dynamic> j) => FarmerTask(
     id: _s(_j(j, 'id')),
     name: _s(_j(j, 'name')),
     cycleId: _s(_j(j, 'cycleId')),
     dueDate: _date(_j(j, 'dueDate')),
     status: _s(_j(j, 'status')),
+    kind: _j(j, 'kind')?.toString() ?? 'general',
     description: _j(j, 'description')?.toString(),
     fieldInspectionId: _j(j, 'fieldInspectionId')?.toString(),
+    incomeTransactionId: _j(j, 'incomeTransactionId')?.toString(),
+    areaRai: double.tryParse(_j(j, 'areaRai')?.toString() ?? ''),
+    amount: double.tryParse(_j(j, 'amount')?.toString() ?? ''),
     isAutomaticFollowUp: _j(j, 'isAutomaticFollowUp') == true,
   );
 }
