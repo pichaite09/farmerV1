@@ -57,6 +57,12 @@ def test_dashboard_counts_unlinked_fuel_once_and_beyond_recent_limit(client):
     assert Decimal(str(payload['fuelSpend'])) == Decimal('22.00')
     assert Decimal(str(payload['expense'])) == Decimal('29.00')
     assert len(payload['recentFuelRecords']) == 10
+    assert len(payload['fuelByVehicle']) == 1
+    group = payload['fuelByVehicle'][0]
+    assert group['vehicleId'] == vehicle['id']
+    assert group['count'] == 12
+    assert Decimal(str(group['amount'])) == Decimal('29.00')
+    assert len(group['records']) == 12
 
 
 def test_transaction_fuel_link_stays_in_sync_when_transaction_changes(client):
@@ -166,4 +172,40 @@ def test_dashboard_year_profit_matches_calendar_year_to_date(client):
     assert Decimal(str(payload['yearProfit'])) == Decimal('1000.00')
     assert Decimal(str(payload['income'])) == Decimal(str(1000 if jan.month == today.month else 400))
     assert prev.isoformat() not in str(payload.get('yearIncome'))
+
+def test_dashboard_fuel_breakdown_groups_fillups_per_vehicle(client):
+    headers = register(client, 'finance-fuel-vehicles@example.com')
+    v1 = client.post('/api/v1/vehicles', headers=headers, json={'name': 'รถไถ Kubota', 'category': 'tractor'}).json()
+    v2 = client.post('/api/v1/vehicles', headers=headers, json={'name': 'รถกระบะ', 'category': 'pickup'}).json()
+    for vehicle, amount, liters, day, details in (
+        (v1, '100.00', '10', '2026-09-05', 'ดีเซล 10 ลิตร'),
+        (v2, '250.00', '20', '2026-09-06', 'เบนซิน 20 ลิตร'),
+        (v1, '50.00', '5', '2026-10-01', 'คนละเดือน'),
+    ):
+        response = client.post('/api/v1/fuel-records', headers=headers, json={
+            'vehicleId': vehicle['id'], 'date': day, 'fuelType': 'diesel',
+            'amount': amount, 'liters': liters, 'details': details,
+        })
+        assert response.status_code == 201, response.text
+    # linked fuel transaction also counts once in the per-vehicle breakdown
+    linked = client.post('/api/v1/transactions', headers=headers, json={
+        'type': 'expense', 'category': 'น้ำมันเชื้อเพลิง', 'item': 'linked v1',
+        'amount': '75.00', 'date': '2026-09-07',
+        'fuel': {'vehicleId': v1['id'], 'fuelType': 'diesel', 'liters': '7'},
+    })
+    assert linked.status_code == 201, linked.text
+
+    payload = client.get(
+        '/api/v1/dashboard?from=2026-09-01&to=2026-09-30', headers=headers
+    ).json()
+    groups = payload['fuelByVehicle']
+    assert [g['vehicleName'] for g in groups] == ['รถกระบะ', 'รถไถ Kubota']
+    assert Decimal(str(groups[0]['amount'])) == Decimal('250.00')
+    assert groups[0]['count'] == 1
+    assert Decimal(str(groups[1]['amount'])) == Decimal('175.00')
+    assert Decimal(str(groups[1]['liters'])) == Decimal('17')
+    assert groups[1]['count'] == 2
+    dates = sorted(r['date'] for r in groups[1]['records'])
+    assert dates == ['2026-09-05', '2026-09-07']
+    assert any(r['details'] for r in groups[1]['records'])
 
