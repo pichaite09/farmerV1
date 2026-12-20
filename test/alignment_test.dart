@@ -45,29 +45,24 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: session,
-        child: MaterialApp(
-          home: TaskDialog(
-            cycles: const [],
-            activityCategories: const ['เตรียมดิน', 'ใส่ปุ๋ย'],
-            drone: true,
-          ),
-        ),
+        child: const MaterialApp(home: DroneTaskDialog()),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('ชื่องาน'), findsOneWidget);
-    expect(find.byKey(const ValueKey('task-name-เตรียมดิน')), findsOneWidget);
-    expect(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')), findsOneWidget);
+    expect(find.text('เพิ่มบินโดรน'), findsOneWidget);
+    expect(find.text('ชื่อ'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-name-เตรียมดิน')), findsNothing);
+    expect(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')), findsNothing);
+    expect(find.text('ชื่องาน'), findsNothing);
     expect(find.text('รอบการผลิต'), findsNothing);
     expect(find.textContaining('ไม่ผูกกับรอบการผลิต'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')));
-    await tester.pump();
-    final fields = find.byType(TextField);
-    expect(fields, findsAtLeast(3));
-    // 0 = area rai, 1 = amount, 2 = description.
-    await tester.enterText(fields.at(0), '12.5');
-    await tester.enterText(fields.at(1), '3500');
+    await tester.enterText(
+      find.byKey(const Key('drone-name')),
+      'บินโดรนแปลงนา 3',
+    );
+    await tester.enterText(find.byKey(const Key('drone-area')), '12.5');
+    await tester.enterText(find.byKey(const Key('drone-amount')), '3500');
     await tester.tap(find.widgetWithText(FilledButton, 'บันทึก'));
     await tester.pumpAndSettle();
 
@@ -76,11 +71,68 @@ void main() {
     expect(r.method, 'POST');
     expect(r.url.path, '/api/v1/tasks');
     final body = jsonDecode(r.body) as Map<String, dynamic>;
-    expect(body['name'], 'ใส่ปุ๋ย');
+    expect(body['name'], 'บินโดรนแปลงนา 3');
     expect(body['kind'], 'drone');
     expect(body['areaRai'], 12.5);
     expect(body['amount'], 3500);
     expect(body['status'], 'pending');
     expect(body.containsKey('cycleId'), isFalse);
+  });
+
+  testWidgets('task dialog is separate from drone and uses category chips', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final api = FarmerApi(
+      baseUrl: 'http://test',
+      client: _FakeClient((req) async {
+        final r = req as http.Request;
+        requests.add(r);
+        final b = jsonDecode(r.body) as Map<String, dynamic>;
+        return _jsonResponse(200, {'id': 't1', ...b});
+      }),
+    );
+    final session = ApiSession(api: api);
+    final cycle = ProductionCycle(
+      id: 'c1',
+      name: 'รอบ 1',
+      plotId: 'p1',
+      plotName: 'แปลงนา 3',
+      cropType: 'ข้าว',
+      variety: 'กข6',
+      plantingMethod: 'หว่าน',
+      startDate: DateTime(2026, 10, 1),
+      status: 'active',
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: session,
+        child: MaterialApp(
+          home: TaskDialog(
+            cycles: [cycle],
+            activityCategories: const ['เตรียมดิน', 'ใส่ปุ๋ย'],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('เพิ่มงาน'), findsOneWidget);
+    expect(find.text('บินโดรน'), findsNothing);
+    expect(find.text('งานทั่วไป'), findsNothing);
+    expect(find.byKey(const ValueKey('task-name-เตรียมดิน')), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'บันทึก'));
+    await tester.pumpAndSettle();
+    expect(requests, hasLength(1));
+    final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/v1/tasks');
+    expect(body['name'], 'ใส่ปุ๋ย');
+    expect(body['cycleId'], 'c1');
+    expect(body['status'], 'pending');
+    expect(body.containsKey('areaRai'), isFalse);
+    expect(body.containsKey('amount'), isFalse);
   });
 }

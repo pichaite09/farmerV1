@@ -43,7 +43,7 @@ Future<bool> _sc(BuildContext c, String n) => showDialog<bool>(
   ),
 ).then((v) => v ?? false);
 
-Future<bool?> showNewTaskDialog(BuildContext context, {bool drone = false}) async {
+Future<bool?> showNewTaskDialog(BuildContext context, {FarmerTask? task}) async {
   final api = context.read<ApiSession>().api;
   final cycles = await api.cycles();
   List<String> activityCategories = const [];
@@ -61,10 +61,21 @@ Future<bool?> showNewTaskDialog(BuildContext context, {bool drone = false}) asyn
   return showDialog<bool>(
     context: context,
     builder: (_) => TaskDialog(
+      task: task,
       cycles: ordered,
       activityCategories: activityCategories,
-      drone: drone,
     ),
+  );
+}
+
+Future<bool?> showNewDroneTaskDialog(
+  BuildContext context, {
+  FarmerTask? task,
+}) async {
+  if (!context.mounted) return false;
+  return showDialog<bool>(
+    context: context,
+    builder: (_) => DroneTaskDialog(task: task),
   );
 }
 
@@ -255,10 +266,25 @@ class _ScheduleState extends State<ScheduleScreen> {
     return result;
   }
 
-  Future<void> _form(List<ProductionCycle> cs, {FarmerTask? task}) async {
+  Future<void> _form(
+    List<ProductionCycle> cs, {
+    FarmerTask? task,
+    bool drone = false,
+  }) async {
+    if (task?.isDrone ?? drone) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (_) => DroneTaskDialog(task: task),
+      );
+      if (ok == true) _refresh();
+      return;
+    }
     List<String> cats = const [];
     try {
-      cats = (await context.read<ApiSession>().api.categories()).activityCategories;
+      cats = (await context
+          .read<ApiSession>()
+          .api
+          .categories()).activityCategories;
     } catch (_) {}
     if (!mounted) return;
     final ok = await showDialog<bool>(
@@ -270,6 +296,62 @@ class _ScheduleState extends State<ScheduleScreen> {
       ),
     );
     if (ok == true) _refresh();
+  }
+
+  Future<void> _addChooser(List<ProductionCycle> cs) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text(
+                  'เพิ่มรายการ',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: kInk,
+                  ),
+                ),
+              ),
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.event_note_outlined, color: kGreen800),
+                  title: const Text('งาน'),
+                  subtitle: const Text('มีกำหนดส่งและสถานะ · ผูกกับรอบการผลิต'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.pop(sheet, 'task'),
+                ),
+              ),
+              Card(
+                margin: const EdgeInsets.only(bottom: 4),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.airplanemode_active_rounded,
+                    color: kBlue,
+                  ),
+                  title: const Text('บินโดรน'),
+                  subtitle: const Text(
+                    'ชื่อ วันที่ จำนวนไร่ จำนวนเงิน · ไม่ผูกกับรอบการผลิต',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.pop(sheet, 'drone'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'task') await _form(cs);
+    if (choice == 'drone') await _form(cs, drone: true);
   }
 
   Widget _buildTaskList(BuildContext c) => FutureBuilder<List<ProductionCycle>>(
@@ -296,8 +378,8 @@ class _ScheduleState extends State<ScheduleScreen> {
           final xs = s.data!;
           return Scaffold(
             floatingActionButton: FloatingActionButton(
-              onPressed: () => _form(cs.data!),
-              tooltip: 'เพิ่มงาน',
+              onPressed: () => _addChooser(cs.data!),
+              tooltip: 'เพิ่มงาน / บินโดรน',
               child: const Icon(Icons.add),
             ),
             body: xs.isEmpty
@@ -306,7 +388,7 @@ class _ScheduleState extends State<ScheduleScreen> {
                     title: 'ยังไม่มีงาน',
                     subtitle: 'กดปุ่ม + เพื่อเพิ่มงานในตาราง',
                     actionLabel: 'เพิ่มงาน',
-                    onAction: () => _form(cs.data!),
+                    onAction: () => _addChooser(cs.data!),
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
@@ -465,22 +547,19 @@ class TaskDialog extends StatefulWidget {
   final FarmerTask? task;
   final List<ProductionCycle> cycles;
   final List<String> activityCategories;
-  final bool drone;
   const TaskDialog({
     super.key,
     this.task,
     required this.cycles,
     this.activityCategories = const [],
-    this.drone = false,
   });
   @override
   State<TaskDialog> createState() => TaskDialogState();
 }
 
 class TaskDialogState extends State<TaskDialog> {
-  late TextEditingController desc, area, amount;
+  late TextEditingController desc;
   late DateTime date;
-  late bool isDrone;
   String? name;
   String? cycle;
   String? status = 'pending';
@@ -495,7 +574,6 @@ class TaskDialogState extends State<TaskDialog> {
   void initState() {
     super.initState();
     final t = widget.task;
-    isDrone = t?.isDrone ?? widget.drone;
     name = t?.name;
     if (name == null || name!.trim().isEmpty) {
       name = widget.activityCategories.isNotEmpty
@@ -503,27 +581,16 @@ class TaskDialogState extends State<TaskDialog> {
           : null;
     }
     desc = TextEditingController(text: t?.description ?? '');
-    area = TextEditingController(text: _numInput(t?.areaRai));
-    amount = TextEditingController(text: _numInput(t?.amount));
     date = t?.dueDate ?? DateTime.now();
     if (t != null && sts.containsKey(t.status)) status = t.status;
-    if (!isDrone) {
-      cycle = widget.cycles.any((x) => x.id == t?.cycleId)
-          ? t!.cycleId
-          : (widget.cycles.isEmpty ? null : widget.cycles.first.id);
-    }
-  }
-
-  String _numInput(double? v) {
-    if (v == null) return '';
-    return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+    cycle = widget.cycles.any((x) => x.id == t?.cycleId)
+        ? t!.cycleId
+        : (widget.cycles.isEmpty ? null : widget.cycles.first.id);
   }
 
   @override
   void dispose() {
     desc.dispose();
-    area.dispose();
-    amount.dispose();
     super.dispose();
   }
 
@@ -554,23 +621,7 @@ class TaskDialogState extends State<TaskDialog> {
       );
       return;
     }
-    double? areaVal, amountVal;
-    if (isDrone) {
-      areaVal = double.tryParse(area.text.trim());
-      amountVal = double.tryParse(amount.text.trim());
-      if (areaVal == null || areaVal <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('กรุณากรอกจำนวนไร่มากกว่า 0')),
-        );
-        return;
-      }
-      if (amountVal == null || amountVal <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('กรุณากรอกจำนวนเงินมากกว่า 0')),
-        );
-        return;
-      }
-    } else if (cycle == null) {
+    if (cycle == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('กรุณาเลือกรอบการผลิต')),
       );
@@ -578,23 +629,13 @@ class TaskDialogState extends State<TaskDialog> {
     }
     setState(() => saving = true);
     final note = desc.text.trim();
-    final b = isDrone
-        ? <String, dynamic>{
-            'name': name!.trim(),
-            'dueDate': _sd(date),
-            'status': status ?? 'pending',
-            'description': note.isEmpty ? null : note,
-            'kind': 'drone',
-            'areaRai': areaVal,
-            'amount': amountVal,
-          }
-        : <String, dynamic>{
-            'name': name!.trim(),
-            'cycleId': cycle,
-            'dueDate': _sd(date),
-            'status': status ?? 'pending',
-            'description': note.isEmpty ? null : note,
-          };
+    final b = <String, dynamic>{
+      'name': name!.trim(),
+      'cycleId': cycle,
+      'dueDate': _sd(date),
+      'status': status ?? 'pending',
+      'description': note.isEmpty ? null : note,
+    };
     try {
       final a = context.read<ApiSession>().api;
       if (widget.task == null) {
@@ -618,41 +659,6 @@ class TaskDialogState extends State<TaskDialog> {
       if (mounted) setState(() => saving = false);
     }
   }
-
-  Widget _modeChip(String label, IconData icon, bool selected, VoidCallback onTap) =>
-      Expanded(
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? kGreen700 : Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: selected ? kGreen700 : kLine),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 15, color: selected ? Colors.white : kMuted),
-                  const SizedBox(width: 5),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: selected ? Colors.white : kInk,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
 
   Widget _nameChip(String category) {
     final selected = name == category;
@@ -701,26 +707,6 @@ class TaskDialogState extends State<TaskDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.task == null) ...[
-            Row(
-              children: [
-                _modeChip(
-                  'งานทั่วไป',
-                  Icons.event_note_outlined,
-                  !isDrone,
-                  saving ? () {} : () => setState(() => isDrone = false),
-                ),
-                const SizedBox(width: 8),
-                _modeChip(
-                  'บินโดรน',
-                  Icons.airplanemode_active_rounded,
-                  isDrone,
-                  saving ? () {} : () => setState(() => isDrone = true),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
           Row(
             children: [
               const Text(
@@ -749,127 +735,277 @@ class TaskDialogState extends State<TaskDialog> {
             children: [for (final x in _nameChoices) _nameChip(x)],
           ),
           const SizedBox(height: 12),
-          if (!isDrone) ...[
-            if (widget.cycles.isEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: kAmberSoft,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Text(
-                  'ยังไม่มีรอบการผลิต — ต้องสร้างรอบการผลิตก่อนบันทึกงานทั่วไป (หรือเลือกประเภท "บินโดรน" ซึ่งไม่ผูกกับรอบการผลิต)',
-                  style: TextStyle(
-                    fontSize: 11.4,
-                    fontWeight: FontWeight.w600,
-                    color: kAmber,
-                    height: 1.4,
-                  ),
-                ),
-              )
-            else
-              DropdownButtonFormField<String>(
-                value: cycle,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'รอบการผลิต'),
-                items: widget.cycles
-                    .map(
-                      (x) => DropdownMenuItem(
-                        value: x.id,
-                        child: Text(
-                          '${x.plotName} • ${x.name}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: saving ? null : (x) => setState(() => cycle = x),
-              ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: Text('กำหนดส่ง: ${_sd(date)}'),
-              trailing: const Icon(Icons.calendar_today, size: 18),
-              onTap: _pickDate,
-            ),
-            DropdownButtonFormField<String>(
-              value: status,
-              decoration: const InputDecoration(labelText: 'สถานะ'),
-              items: sts.entries
-                  .map(
-                    (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
-                  )
-                  .toList(),
-              onChanged: saving ? null : (x) => setState(() => status = x),
-            ),
-          ] else ...[
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: Text('วันที่: ${_sd(date)}'),
-              trailing: const Icon(Icons.calendar_today, size: 18),
-              onTap: _pickDate,
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: area,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'จำนวนไร่',
-                      suffixText: 'ไร่',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: amount,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'จำนวนเงิน',
-                      suffixText: 'บาท',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              value: status,
-              decoration: const InputDecoration(labelText: 'สถานะ'),
-              items: sts.entries
-                  .map(
-                    (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
-                  )
-                  .toList(),
-              onChanged: saving ? null : (x) => setState(() => status = x),
-            ),
-            const SizedBox(height: 10),
+          if (widget.cycles.isEmpty)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: kGreen25,
+                color: kAmberSoft,
                 borderRadius: BorderRadius.circular(11),
               ),
               child: const Text(
-                'งานบินโดรนไม่ผูกกับรอบการผลิต • เมื่อสถานะเป็น "เสร็จแล้ว" ระบบจะเพิ่มรายรับอัตโนมัติ',
+                'ยังไม่มีรอบการผลิต — ต้องสร้างรอบการผลิตก่อนบันทึกงานทั่วไป (หรือใช้เมนู "บินโดรน" ซึ่งไม่ผูกกับรอบการผลิต)',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.4,
                   fontWeight: FontWeight.w600,
-                  color: kGreen800,
+                  color: kAmber,
                   height: 1.4,
                 ),
               ),
+            )
+          else
+            DropdownButtonFormField<String>(
+              value: cycle,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'รอบการผลิต'),
+              items: widget.cycles
+                  .map(
+                    (x) => DropdownMenuItem(
+                      value: x.id,
+                      child: Text(
+                        '${x.plotName} • ${x.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: saving ? null : (x) => setState(() => cycle = x),
             ),
-          ],
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text('กำหนดส่ง: ${_sd(date)}'),
+            trailing: const Icon(Icons.calendar_today, size: 18),
+            onTap: _pickDate,
+          ),
+          DropdownButtonFormField<String>(
+            value: status,
+            decoration: const InputDecoration(labelText: 'สถานะ'),
+            items: sts.entries
+                .map(
+                  (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
+                )
+                .toList(),
+            onChanged: saving ? null : (x) => setState(() => status = x),
+          ),
           const SizedBox(height: 12),
           TextField(
+            controller: desc,
+            decoration: const InputDecoration(labelText: 'รายละเอียด (ไม่บังคับ)'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(c),
+        child: const Text('ยกเลิก'),
+      ),
+      FilledButton(
+        onPressed: saving ? null : save,
+        child: const Text('บันทึก'),
+      ),
+    ],
+  );
+}
+
+class DroneTaskDialog extends StatefulWidget {
+  final FarmerTask? task;
+  const DroneTaskDialog({super.key, this.task});
+  @override
+  State<DroneTaskDialog> createState() => _DroneTaskDialogState();
+}
+
+class _DroneTaskDialogState extends State<DroneTaskDialog> {
+  late TextEditingController name, area, amount, desc;
+  late DateTime date;
+  String? status = 'pending';
+  bool saving = false;
+  final sts = {
+    'pending': 'รอดำเนินการ',
+    'in_progress': 'กำลังทำ',
+    'completed': 'เสร็จแล้ว',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.task;
+    name = TextEditingController(text: t?.name ?? '');
+    area = TextEditingController(text: _droneNumInput(t?.areaRai));
+    amount = TextEditingController(text: _droneNumInput(t?.amount));
+    desc = TextEditingController(text: t?.description ?? '');
+    date = t?.dueDate ?? DateTime.now();
+    if (t != null && sts.containsKey(t.status)) status = t.status;
+  }
+
+  String _droneNumInput(double? v) {
+    if (v == null) return '';
+    return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    area.dispose();
+    amount.dispose();
+    desc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final x = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (x != null) setState(() => date = x);
+  }
+
+  Future<void> save() async {
+    final nameText = name.text.trim();
+    final areaVal = double.tryParse(area.text.trim());
+    final amountVal = double.tryParse(amount.text.trim());
+    if (nameText.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('กรุณากรอกชื่อ')),
+      );
+      return;
+    }
+    if (areaVal == null || areaVal <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('กรุณากรอกจำนวนไร่มากกว่า 0')),
+      );
+      return;
+    }
+    if (amountVal == null || amountVal <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('กรุณากรอกจำนวนเงินมากกว่า 0')),
+      );
+      return;
+    }
+    setState(() => saving = true);
+    final note = desc.text.trim();
+    final b = <String, dynamic>{
+      'name': nameText,
+      'dueDate': _sd(date),
+      'status': status ?? 'pending',
+      'description': note.isEmpty ? null : note,
+      'kind': 'drone',
+      'areaRai': areaVal,
+      'amount': amountVal,
+    };
+    try {
+      final a = context.read<ApiSession>().api;
+      if (widget.task == null) {
+        await a.createTask(b);
+      } else {
+        await a.updateTask(widget.task!.id, b);
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted && e is OfflineQueuedException) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+        Navigator.pop(context, true);
+      } else if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('บันทึกไม่สำเร็จ: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => AlertDialog(
+    title: Text(widget.task == null ? 'เพิ่มบินโดรน' : 'แก้ไขบินโดรน'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            key: const Key('drone-name'),
+            controller: name,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: 'ชื่อ',
+              hintText: 'เช่น บินโดรนแปลงข้าวลุงสมชาย',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text('วันที่: ${_sd(date)}'),
+            trailing: const Icon(Icons.calendar_today, size: 18),
+            onTap: _pickDate,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('drone-area'),
+                  controller: area,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'จำนวนไร่',
+                    suffixText: 'ไร่',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const Key('drone-amount'),
+                  controller: amount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'จำนวนเงิน',
+                    suffixText: 'บาท',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: status,
+            decoration: const InputDecoration(labelText: 'สถานะ'),
+            items: sts.entries
+                .map(
+                  (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
+                )
+                .toList(),
+            onChanged: saving ? null : (x) => setState(() => status = x),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: kGreen25,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Text(
+              'งานบินโดรนไม่ผูกกับรอบการผลิต • เมื่อสถานะเป็น "เสร็จแล้ว" ระบบจะเพิ่มรายรับอัตโนมัติ',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: kGreen800,
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('drone-desc'),
             controller: desc,
             decoration: const InputDecoration(labelText: 'รายละเอียด (ไม่บังคับ)'),
           ),

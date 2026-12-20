@@ -14,7 +14,7 @@ import '../widgets/completeness_actions.dart';
 import '../widgets/quick_form.dart';
 import 'completeness_screen.dart';
 import 'fuel_management_screen.dart' show showNewFuelDialog;
-import 'schedule_screen.dart' show showNewTaskDialog;
+import 'schedule_screen.dart' show showNewDroneTaskDialog;
 import 'field_inspections_screen.dart' show showNewFieldInspectionDialog;
 import 'finance_screen.dart';
 import 'activities_screen.dart';
@@ -539,7 +539,7 @@ class _DashboardState extends State<DashboardScreen> {
           kBlueSoft,
           kBlue,
           'บินโดรน',
-          () => showNewTaskDialog(context, drone: true),
+          () => showNewDroneTaskDialog(context),
         ),
         item(
           Icons.fact_check_outlined,

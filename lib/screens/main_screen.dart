@@ -179,8 +179,7 @@ class _MainScreenState extends State<MainScreen> {
     if (choice == 'activity')
       saved = await showNewActivityDialog(context) == true;
     if (choice == 'task') saved = await showNewTaskDialog(context) == true;
-    if (choice == 'drone')
-      saved = await showNewTaskDialog(context, drone: true) == true;
+    if (choice == 'drone') saved = await showNewDroneTaskDialog(context) == true;
     if (choice == 'inspection') {
       saved = await showNewFieldInspectionDialog(context) == true;
     }
