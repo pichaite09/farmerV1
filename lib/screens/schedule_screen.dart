@@ -109,6 +109,58 @@ class _ScheduleState extends State<ScheduleScreen> {
   }
 
   void _refresh() => setState(_load);
+
+  void _showUndoSnack(String message, Future<void> Function()? onUndo) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+        action: onUndo == null
+            ? null
+            : SnackBarAction(
+                label: 'เลิกทำ',
+                onPressed: () async {
+                  try {
+                    if (!mounted) return;
+                    await onUndo();
+                    if (!mounted) return;
+                    _refresh();
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('เลิกทำแล้ว')),
+                    );
+                  } catch (e) {
+                    if (mounted) {
+                      messenger.showSnackBar(
+                        SnackBar(content: Text('เลิกทำไม่สำเร็จ: $e')),
+                      );
+                    }
+                  }
+                },
+              ),
+      ),
+    );
+  }
+
+  Future<void> _restoreDeletedTask(FarmerTask x) async {
+    final api = context.read<ApiSession>().api;
+    final body = <String, dynamic>{
+      'name': x.name,
+      'dueDate': _sd(x.dueDate),
+      'status': x.completed ? 'pending' : x.status,
+      'description': x.description,
+      if (x.isDrone) 'kind': 'drone',
+      if (x.isDrone) 'areaRai': x.areaRai,
+      if (x.isDrone) 'amount': x.amount,
+      if (!x.isDrone && x.cycleId.isNotEmpty) 'cycleId': x.cycleId,
+    };
+    final created = await api.createTask(body);
+    if (x.completed) {
+      await api.updateTask(created.id, {'status': 'completed'});
+    }
+  }
+
   Future<void> _complete(FarmerTask task) async {
     final result = await _completionDialog(task);
     if (result == null || !mounted) return;
@@ -140,9 +192,13 @@ class _ScheduleState extends State<ScheduleScreen> {
           : task.isDrone
           ? 'ปิดงานแล้ว • เพิ่มรายรับ ${_taskMoney(task.amount)} บาท$imageMessage'
           : 'บันทึกสำเร็จและบันทึกกิจกรรมอัตโนมัติแล้ว$imageMessage';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      final api = context.read<ApiSession>().api;
+      _showUndoSnack(
+        message,
+        task.isAutomaticFollowUp || task.status == 'completed'
+            ? null
+            : () => api.updateTask(task.id, {'status': task.status}),
+      );
     } catch (e) {
       if (mounted && e is OfflineQueuedException) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -459,10 +515,11 @@ class _ScheduleState extends State<ScheduleScreen> {
                                     if (st != null) {
                                       try {
                                         final wasCompleted = x.completed;
-                                        await c
-                                            .read<ApiSession>()
-                                            .api
-                                            .updateTask(x.id, {'status': st});
+                                        final oldStatus = x.status;
+                                        final api = c.read<ApiSession>().api;
+                                        await api.updateTask(x.id, {
+                                          'status': st,
+                                        });
                                         _refresh();
                                         if (mounted) {
                                           final msg = x.isDrone
@@ -476,8 +533,13 @@ class _ScheduleState extends State<ScheduleScreen> {
                                                     : wasCompleted && st != 'completed'
                                                     ? 'อัปเดตสถานะแล้ว • ลบกิจกรรมอัตโนมัติแล้ว'
                                                     : 'อัปเดตสถานะแล้ว');
-                                          ScaffoldMessenger.of(c).showSnackBar(
-                                            SnackBar(content: Text(msg)),
+                                          _showUndoSnack(
+                                            msg,
+                                            oldStatus == st
+                                                ? null
+                                                : () => api.updateTask(x.id, {
+                                                    'status': oldStatus,
+                                                  }),
                                           );
                                         }
                                       } catch (e) {
@@ -499,8 +561,9 @@ class _ScheduleState extends State<ScheduleScreen> {
                                       );
                                       _refresh();
                                       if (mounted) {
-                                        ScaffoldMessenger.of(c).showSnackBar(
-                                          const SnackBar(content: Text('ลบงานแล้ว')),
+                                        _showUndoSnack(
+                                          'ลบงานแล้ว',
+                                          () => _restoreDeletedTask(x),
                                         );
                                       }
                                     } catch (e) {

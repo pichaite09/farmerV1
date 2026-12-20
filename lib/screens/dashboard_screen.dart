@@ -1877,9 +1877,13 @@ class _DashboardState extends State<DashboardScreen> {
     final note = result['note'] as String;
     final files = result['files'] as List<XFile>;
     try {
+      final previousStatus = _clean(item['status']).isEmpty
+          ? 'pending'
+          : _clean(item['status']);
       final payload = <String, dynamic>{'status': 'completed'};
       if (note.trim().isNotEmpty) payload['description'] = note.trim();
-      await context.read<ApiSession>().api.updateTask(id, payload);
+      final api = context.read<ApiSession>().api;
+      await api.updateTask(id, payload);
       var uploadMessage = '';
       if (files.isNotEmpty) {
         try {
@@ -1901,9 +1905,34 @@ class _DashboardState extends State<DashboardScreen> {
       final msg = drone
           ? 'ปิดงานแล้ว • เพิ่มรายรับ ${_fmtNum(item['amount'])} บาท$uploadMessage'
           : 'ปิดงานแล้ว • บันทึกกิจกรรมอัตโนมัติแล้ว$uploadMessage';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(msg)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          duration: const Duration(seconds: 6),
+          action: previousStatus == 'completed'
+              ? null
+              : SnackBarAction(
+                  label: 'เลิกทำ',
+                  onPressed: () async {
+                    try {
+                      if (!mounted) return;
+                      await api.updateTask(id, {'status': previousStatus});
+                      if (!mounted) return;
+                      _reloadData();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('เลิกทำแล้ว')),
+                      );
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('เลิกทำไม่สำเร็จ: $e')),
+                        );
+                      }
+                    }
+                  },
+                ),
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
