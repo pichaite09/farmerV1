@@ -75,9 +75,13 @@ def make_fuel(db,u,t, spec, existing=None):
 def linked(db,t): return db.scalar(select(FuelRecord).where(FuelRecord.transaction_id==t.id))
 
 @router.get('/transactions',response_model=list[TransactionOut])
-def list_transactions(limit:int=Query(50),offset:int=Query(0),cycle_id:uuid.UUID|None=None,identity=Depends(farmer_session),db:Session=Depends(get_db)):
-    page(limit,offset); q=select(Transaction).where(Transaction.owner_id==user(identity).id)
+def list_transactions(limit:int=Query(50),offset:int=Query(0),cycle_id:uuid.UUID|None=None,frm:date|None=Query(None,alias='from'),to:date|None=Query(None),identity=Depends(farmer_session),db:Session=Depends(get_db)):
+    page(limit,offset)
+    if frm is not None and to is not None and frm>to: raise HTTPException(422,'from must not exceed to')
+    q=select(Transaction).where(Transaction.owner_id==user(identity).id)
     if cycle_id is not None:q=q.where(Transaction.cycle_id==cycle_id)
+    if frm is not None:q=q.where(Transaction.date>=frm)
+    if to is not None:q=q.where(Transaction.date<=to)
     return [tx_out(x) for x in db.scalars(q.order_by(desc(Transaction.date),desc(Transaction.id)).limit(limit).offset(offset))]
 @router.post('/transactions',status_code=201,response_model=TransactionOut)
 def create_transaction(b:TransactionCreate,identity=Depends(farmer_session),db:Session=Depends(get_db)):

@@ -177,14 +177,14 @@ def test_dashboard_fuel_breakdown_groups_fillups_per_vehicle(client):
     headers = register(client, 'finance-fuel-vehicles@example.com')
     v1 = client.post('/api/v1/vehicles', headers=headers, json={'name': 'รถไถ Kubota', 'category': 'tractor'}).json()
     v2 = client.post('/api/v1/vehicles', headers=headers, json={'name': 'รถกระบะ', 'category': 'pickup'}).json()
-    for vehicle, amount, liters, day, details in (
-        (v1, '100.00', '10', '2026-09-05', 'ดีเซล 10 ลิตร'),
-        (v2, '250.00', '20', '2026-09-06', 'เบนซิน 20 ลิตร'),
-        (v1, '50.00', '5', '2026-10-01', 'คนละเดือน'),
+    for vehicle, amount, liters, day, details, odo in (
+        (v1, '100.00', '10', '2026-09-05', 'ดีเซล 10 ลิตร', '12000'),
+        (v2, '250.00', '20', '2026-09-06', 'เบนซิน 20 ลิตร', '8000'),
+        (v1, '50.00', '5', '2026-10-01', 'คนละเดือน', '12500'),
     ):
         response = client.post('/api/v1/fuel-records', headers=headers, json={
             'vehicleId': vehicle['id'], 'date': day, 'fuelType': 'diesel',
-            'amount': amount, 'liters': liters, 'details': details,
+            'amount': amount, 'liters': liters, 'details': details, 'odometer': odo,
         })
         assert response.status_code == 201, response.text
     # linked fuel transaction also counts once in the per-vehicle breakdown
@@ -208,4 +208,21 @@ def test_dashboard_fuel_breakdown_groups_fillups_per_vehicle(client):
     dates = sorted(r['date'] for r in groups[1]['records'])
     assert dates == ['2026-09-05', '2026-09-07']
     assert any(r['details'] for r in groups[1]['records'])
+    last_odo = {x['vehicleId']: Decimal(str(x['odometer'])) for x in payload['fuelLastOdometers']}
+    assert last_odo[v1['id']] == Decimal('12500')
+    assert last_odo[v2['id']] == Decimal('8000')
+
+def test_transactions_list_supports_from_to_date_filter(client):
+    headers = register(client, 'finance-tx-range@example.com')
+    for kind, day in (('income', '2026-09-01'), ('expense', '2026-09-30'), ('income', '2026-10-01')):
+        response = client.post('/api/v1/transactions', headers=headers, json={
+            'type': kind, 'category': 'sales' if kind == 'income' else 'labor',
+            'item': f'tx-{day}', 'amount': '100.00', 'date': day,
+        })
+        assert response.status_code == 201, response.text
+    filtered = client.get('/api/v1/transactions?from=2026-09-01&to=2026-09-30', headers=headers)
+    assert filtered.status_code == 200, filtered.text
+    assert [x['date'] for x in filtered.json()] == ['2026-09-30', '2026-09-01']
+    invalid = client.get('/api/v1/transactions?from=2026-10-01&to=2026-09-01', headers=headers)
+    assert invalid.status_code == 422
 
