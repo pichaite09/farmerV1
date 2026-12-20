@@ -130,3 +130,40 @@ def test_cycle_write_rejects_completed_destination(client):
         },
     )
     assert activity.status_code == 409, activity.text
+
+def test_dashboard_year_profit_matches_calendar_year_to_date(client):
+    from datetime import date
+    headers = register(client, 'finance-year-kpi@example.com')
+    today = date.today()
+    jan = date(today.year, 1, 1)
+    prev = date(today.year - 1, 12, 31)
+    rows = [
+        ('income', '1000.00', jan),
+        ('expense', '250.00', jan),
+        ('income', '400.00', today),
+        ('expense', '100.00', today),
+        ('income', '9999.00', prev),
+    ]
+    for kind, amount, day in rows:
+        response = client.post('/api/v1/transactions', headers=headers, json={
+            'type': kind, 'category': 'sales' if kind == 'income' else 'labor',
+            'item': f'{kind}-{day}', 'amount': amount, 'date': day.isoformat(),
+        })
+        assert response.status_code == 201, response.text
+    vehicle = client.post('/api/v1/vehicles', headers=headers, json={
+        'name': 'Tractor', 'category': 'tractor',
+    }).json()
+    fuel = client.post('/api/v1/fuel-records', headers=headers, json={
+        'vehicleId': vehicle['id'], 'date': jan.isoformat(),
+        'fuelType': 'diesel', 'amount': '50.00', 'details': 'year fuel',
+    })
+    assert fuel.status_code == 201, fuel.text
+
+    payload = client.get('/api/v1/dashboard', headers=headers).json()
+    assert payload['year'] == today.year
+    assert Decimal(str(payload['yearIncome'])) == Decimal('1400.00')
+    assert Decimal(str(payload['yearExpense'])) == Decimal('400.00')
+    assert Decimal(str(payload['yearProfit'])) == Decimal('1000.00')
+    assert Decimal(str(payload['income'])) == Decimal(str(1000 if jan.month == today.month else 400))
+    assert prev.isoformat() not in str(payload.get('yearIncome'))
+
