@@ -842,6 +842,7 @@ class _WorkHubScreenState extends State<WorkHubScreen>
                                     recent[i].imageFallbackParentType,
                                 fallbackParentId:
                                     recent[i].imageFallbackParentId,
+                                previewTitle: recent[i].title,
                                 placeholder: FarmerSquareIcon(
                                   icon: recent[i].icon,
                                   bg: recent[i].bg,

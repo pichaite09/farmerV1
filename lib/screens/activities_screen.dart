@@ -147,6 +147,9 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                       ? 'task'
                       : null,
                   fallbackParentId: x.taskId,
+                  previewTitle: ((x.description ?? '').trim().isNotEmpty
+                      ? x.description!
+                      : x.type),
                 ),
                 title: Text(
                   x.type,

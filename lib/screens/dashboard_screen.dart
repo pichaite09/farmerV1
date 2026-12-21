@@ -858,6 +858,7 @@ class _DashboardState extends State<DashboardScreen> {
                   parentType: 'task',
                   parentId: _clean(t['id']),
                   size: 32,
+                  previewTitle: _clean(t['name']),
                   placeholder: _SquareIcon(
                     icon: drone ? Icons.airplanemode_active_rounded : icon,
                     bg: bg,

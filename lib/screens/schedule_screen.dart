@@ -459,6 +459,7 @@ class _ScheduleState extends State<ScheduleScreen> {
                             parentType: 'task',
                             parentId: x.id,
                             size: 44,
+                            previewTitle: x.name,
                             placeholder: Container(
                               width: 44,
                               height: 44,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api_session.dart';
+import 'photo_preview.dart';
 
 class AttachmentThumbnail extends StatefulWidget {
   final String parentType;
@@ -12,6 +13,7 @@ class AttachmentThumbnail extends StatefulWidget {
   final String? fallbackParentType;
   final String? fallbackParentId;
   final Widget? placeholder;
+  final String? previewTitle;
 
   const AttachmentThumbnail({
     super.key,
@@ -21,6 +23,7 @@ class AttachmentThumbnail extends StatefulWidget {
     this.fallbackParentType,
     this.fallbackParentId,
     this.placeholder,
+    this.previewTitle,
   });
 
   @override
@@ -56,14 +59,28 @@ class _AttachmentThumbnailState extends State<AttachmentThumbnail> {
     future: _future,
     builder: (context, snapshot) {
       if (snapshot.hasData && snapshot.data != null) {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.memory(
-            snapshot.data!,
-            width: widget.size,
-            height: widget.size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _placeholder(),
+        return Tooltip(
+          message: 'แตะเพื่อดูรูปใหญ่',
+          child: GestureDetector(
+            key: ValueKey(
+              'attachment-photo-${widget.parentType}-${widget.parentId}',
+            ),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showPhotoPreview(
+              context,
+              snapshot.data!,
+              title: widget.previewTitle,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                snapshot.data!,
+                width: widget.size,
+                height: widget.size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _placeholder(),
+              ),
+            ),
           ),
         );
       }

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:farmer/models/api_models.dart';
 import 'package:farmer/screens/schedule_screen.dart';
+import 'package:farmer/widgets/photo_preview.dart';
 import 'package:farmer/services/api_session.dart';
 import 'package:farmer/services/farmer_api.dart';
 
@@ -134,5 +135,35 @@ void main() {
     expect(body['status'], 'pending');
     expect(body.containsKey('areaRai'), isFalse);
     expect(body.containsKey('amount'), isFalse);
+  });
+
+
+  testWidgets('photo preview dialog opens a larger image and closes', (
+    tester,
+  ) async {
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (c) => ElevatedButton(
+              onPressed: () =>
+                  showPhotoPreview(c, png, title: 'งานทดสอบ'),
+              child: const Text('open-photo'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open-photo'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('photo-preview-dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo-preview-image')), findsOneWidget);
+    expect(find.text('งานทดสอบ'), findsOneWidget);
+    await tester.tap(find.byTooltip('ปิด'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('photo-preview-dialog')), findsNothing);
   });
 }
