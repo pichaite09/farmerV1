@@ -9,12 +9,18 @@ class AttachmentThumbnail extends StatefulWidget {
   final String parentType;
   final String parentId;
   final double size;
+  final String? fallbackParentType;
+  final String? fallbackParentId;
+  final Widget? placeholder;
 
   const AttachmentThumbnail({
     super.key,
     required this.parentType,
     required this.parentId,
     this.size = 52,
+    this.fallbackParentType,
+    this.fallbackParentId,
+    this.placeholder,
   });
 
   @override
@@ -32,7 +38,15 @@ class _AttachmentThumbnailState extends State<AttachmentThumbnail> {
 
   Future<Uint8List?> _load() async {
     final api = context.read<ApiSession>().api;
-    final files = await api.attachments(widget.parentType, widget.parentId);
+    var files = await api.attachments(widget.parentType, widget.parentId);
+    if (files.isEmpty &&
+        widget.fallbackParentType != null &&
+        (widget.fallbackParentId ?? '').isNotEmpty) {
+      files = await api.attachments(
+        widget.fallbackParentType!,
+        widget.fallbackParentId!,
+      );
+    }
     if (files.isEmpty) return null;
     return api.attachmentContent(files.first.id);
   }
@@ -57,9 +71,11 @@ class _AttachmentThumbnailState extends State<AttachmentThumbnail> {
     },
   );
 
-  Widget _placeholder() => SizedBox(
-    width: widget.size,
-    height: widget.size,
-    child: const CircleAvatar(child: Icon(Icons.eco)),
-  );
+  Widget _placeholder() =>
+      widget.placeholder ??
+      SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: const CircleAvatar(child: Icon(Icons.eco)),
+      );
 }

@@ -195,7 +195,7 @@ class ProductionCycle {
 
 class Activity {
   final String id, cycleId, type;
-  final String? description, imageUrl;
+  final String? description, imageUrl, taskId;
   final DateTime date, createdAt;
   const Activity({
     required this.id,
@@ -205,6 +205,7 @@ class Activity {
     required this.date,
     required this.createdAt,
     this.imageUrl,
+    this.taskId,
   });
   factory Activity.fromJson(Map<String, dynamic> j) => Activity(
     id: _s(_j(j, 'id')),
@@ -214,6 +215,7 @@ class Activity {
     date: _date(_j(j, 'date')),
     createdAt: _date(_j(j, 'createdAt')),
     imageUrl: _j(j, 'imageUrl')?.toString(),
+    taskId: _j(j, 'taskId')?.toString(),
   );
 }
 

@@ -10,6 +10,7 @@ import '../services/api_session.dart';
 import '../services/farmer_api.dart';
 import '../utils/thai_date.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/attachment_thumbnail.dart';
 import '../widgets/quick_form.dart';
 import 'activities_screen.dart';
 import 'cycles_screen.dart';
@@ -731,6 +732,10 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           subtitle: 'กิจกรรม · ${ThaiDate.format(a.date)}',
           trailing: a.type,
           trailColor: kMuted,
+          imageParentType: 'activity',
+          imageParentId: a.id,
+          imageFallbackParentType: (a.taskId ?? '').isNotEmpty ? 'task' : null,
+          imageFallbackParentId: a.taskId,
         ),
       );
     }
@@ -777,6 +782,8 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           subtitle: 'ตารางงาน · กำหนด ${ThaiDate.format(t.dueDate)}',
           trailing: _taskStatusLabel(t.status),
           trailColor: kMuted,
+          imageParentType: 'task',
+          imageParentId: t.id,
         ),
       );
     }
@@ -822,13 +829,36 @@ class _WorkHubScreenState extends State<WorkHubScreen>
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Row(
                         children: [
-                          FarmerSquareIcon(
-                            icon: recent[i].icon,
-                            bg: recent[i].bg,
-                            fg: recent[i].fg,
-                            size: 30,
-                            iconSize: 15,
-                          ),
+                          if (recent[i].imageParentType != null &&
+                              (recent[i].imageParentId ?? '').isNotEmpty)
+                            SizedBox(
+                              width: 30,
+                              height: 30,
+                              child: AttachmentThumbnail(
+                                parentType: recent[i].imageParentType!,
+                                parentId: recent[i].imageParentId!,
+                                size: 30,
+                                fallbackParentType:
+                                    recent[i].imageFallbackParentType,
+                                fallbackParentId:
+                                    recent[i].imageFallbackParentId,
+                                placeholder: FarmerSquareIcon(
+                                  icon: recent[i].icon,
+                                  bg: recent[i].bg,
+                                  fg: recent[i].fg,
+                                  size: 30,
+                                  iconSize: 15,
+                                ),
+                              ),
+                            )
+                          else
+                            FarmerSquareIcon(
+                              icon: recent[i].icon,
+                              bg: recent[i].bg,
+                              fg: recent[i].fg,
+                              size: 30,
+                              iconSize: 15,
+                            ),
                           const SizedBox(width: 9),
                           Expanded(
                             child: Column(
@@ -920,6 +950,8 @@ class _TimelineItem {
   final IconData icon;
   final Color bg, fg, trailColor;
   final String title, subtitle, trailing;
+  final String? imageParentType, imageParentId;
+  final String? imageFallbackParentType, imageFallbackParentId;
   const _TimelineItem({
     required this.date,
     required this.icon,
@@ -929,6 +961,10 @@ class _TimelineItem {
     required this.subtitle,
     required this.trailing,
     required this.trailColor,
+    this.imageParentType,
+    this.imageParentId,
+    this.imageFallbackParentType,
+    this.imageFallbackParentId,
   });
 }
 

@@ -143,6 +143,10 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 leading: AttachmentThumbnail(
                   parentType: 'activity',
                   parentId: x.id,
+                  fallbackParentType: (x.taskId ?? '').isNotEmpty
+                      ? 'task'
+                      : null,
+                  fallbackParentId: x.taskId,
                 ),
                 title: Text(
                   x.type,

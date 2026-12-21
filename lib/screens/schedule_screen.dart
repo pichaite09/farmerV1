@@ -9,6 +9,7 @@ import '../services/offline_queue.dart';
 import '../utils/thai_date.dart';
 import '../providers/active_cycle.dart';
 import '../widgets/quick_form.dart';
+import '../widgets/attachment_thumbnail.dart';
 
 String _sd(DateTime d) => ThaiDate.toIsoDate(d);
 final _taskNumFmt = NumberFormat('#,##0.##', 'en');
@@ -454,16 +455,31 @@ class _ScheduleState extends State<ScheduleScreen> {
                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
-                          leading: Icon(
-                            x.isDrone
-                                ? (x.completed
-                                      ? Icons.check_circle
-                                      : Icons.airplanemode_active_rounded)
-                                : x.status == 'completed'
-                                ? Icons.check_circle
-                                : x.status == 'in_progress'
-                                ? Icons.hourglass_bottom
-                                : Icons.assignment_outlined,
+                          leading: AttachmentThumbnail(
+                            parentType: 'task',
+                            parentId: x.id,
+                            size: 44,
+                            placeholder: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: kGreenSoft,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                x.isDrone
+                                    ? (x.completed
+                                          ? Icons.check_circle
+                                          : Icons.airplanemode_active_rounded)
+                                    : x.status == 'completed'
+                                    ? Icons.check_circle
+                                    : x.status == 'in_progress'
+                                    ? Icons.hourglass_bottom
+                                    : Icons.assignment_outlined,
+                                color: kGreen800,
+                                size: 21,
+                              ),
+                            ),
                           ),
                           title: Text(x.name),
                           subtitle: Text(

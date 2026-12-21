@@ -10,6 +10,7 @@ import '../utils/thai_date.dart';
 import '../providers/active_cycle.dart';
 import '../providers/completeness_provider.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/attachment_thumbnail.dart';
 import '../widgets/completeness_actions.dart';
 import '../widgets/quick_form.dart';
 import 'completeness_screen.dart';
@@ -842,12 +843,29 @@ class _DashboardState extends State<DashboardScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _SquareIcon(
-              icon: drone ? Icons.airplanemode_active_rounded : icon,
-              bg: bg,
-              fg: fg,
-              size: 32,
-            ),
+            if (_clean(t['id']).isEmpty)
+              _SquareIcon(
+                icon: drone ? Icons.airplanemode_active_rounded : icon,
+                bg: bg,
+                fg: fg,
+                size: 32,
+              )
+            else
+              SizedBox(
+                width: 32,
+                height: 32,
+                child: AttachmentThumbnail(
+                  parentType: 'task',
+                  parentId: _clean(t['id']),
+                  size: 32,
+                  placeholder: _SquareIcon(
+                    icon: drone ? Icons.airplanemode_active_rounded : icon,
+                    bg: bg,
+                    fg: fg,
+                    size: 32,
+                  ),
+                ),
+              ),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
