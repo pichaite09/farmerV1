@@ -3,12 +3,12 @@ import io
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query, HTTPException, Response
-from sqlalchemy import select, func
+from sqlalchemy import select, func, desc
 from sqlalchemy.orm import Session
 from uuid import UUID
 from app.database import get_db
 from app.main import farmer_session
-from app.models import Transaction, FuelRecord, Vehicle, Plot, ProductionCycle, Activity, Task, FieldInspection
+from app.models import Transaction, FuelRecord, Vehicle, Plot, ProductionCycle, Activity, Task, FieldInspection, Attachment
 from app.phase3 import DEFAULTS, user
 router=APIRouter(prefix='/api/v1')
 def bounds(frm,to):
@@ -64,7 +64,22 @@ def dashboard(frm:date|None=Query(None,alias='from'),to:date|None=Query(None),id
     for x in tx:
         if x.type=='expense': bycat[x.category]=bycat.get(x.category,Decimal('0'))+x.amount
     if fuel_spend: bycat['น้ำมันเชื้อเพลิง']=bycat.get('น้ำมันเชื้อเพลิง',Decimal('0'))+fuel_spend
-    return {'plots':len(plots),'totalArea':sum((x.area for x in plots),Decimal('0')),'activeCycles':len(active),'income':income,'expense':expense,'profit':income-expense,'fuelSpend':fuel_spend,'fuelByVehicle':fuel_by_vehicle_list,'fuelLastOdometers':fuel_last_odometer,'year':today.year,'yearIncome':year_income,'yearExpense':year_expense,'yearProfit':year_profit,'expenseByCategory':[{'category':k,'amount':v} for k,v in bycat.items()],'recentTasks':[{'id':x.id,'name':x.name,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'dueDate':x.due_date,'status':x.status,'description':x.description,'createdAt':x.created_at,'kind':x.kind,'areaRai':x.area_rai,'amount':x.amount,'incomeTransactionId':x.income_transaction_id} for x in recent_tasks],'recentInspections':[{'id':x.id,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'cycleName':cycles_by_id.get(x.cycle_id).name if x.cycle_id in cycles_by_id else None,'inspectionDate':x.inspection_date,'overallStatus':x.overall_status,'notes':x.notes,'createdAt':x.created_at} for x in recent_inspections],'recentActivities':[{'id':x.id,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'type':x.type,'description':x.description,'date':x.date,'createdAt':x.created_at} for x in activities],'recentTransactions':[{'id':x.id,'type':x.type,'category':x.category,'item':x.item,'amount':x.amount,'date':x.date,'plotName':plot_name(x.cycle_id),'createdAt':x.created_at} for x in recent_tx],'recentFuelRecords':[{'id':x.id,'vehicleId':x.vehicle_id,'vehicleName':vehicles_by_id.get(x.vehicle_id,'ไม่พบยานพาหนะ'),'date':x.date,'fuelType':x.fuel_type,'amount':x.amount,'details':x.details} for x in fuel_rows]}
+    def _activity_image(a):
+        if a.image_url:
+            return a.image_url, 0
+        if a.task_id:
+            rows = db.scalars(select(Attachment).where(
+                Attachment.parent_type == 'task',
+                Attachment.parent_id == a.task_id,
+            ).order_by(desc(Attachment.created_at), desc(Attachment.id))).all()
+            if rows:
+                return f'/api/v1/attachments/{rows[0].id}/content', len(rows)
+        return None, 0
+    activity_rows = []
+    for x in activities:
+        img_url, img_count = _activity_image(x)
+        activity_rows.append({'id':x.id,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'type':x.type,'description':x.description,'date':x.date,'createdAt':x.created_at,'taskId':x.task_id,'imageUrl':img_url,'imageCount':img_count})
+    return {'plots':len(plots),'totalArea':sum((x.area for x in plots),Decimal('0')),'activeCycles':len(active),'income':income,'expense':expense,'profit':income-expense,'fuelSpend':fuel_spend,'fuelByVehicle':fuel_by_vehicle_list,'fuelLastOdometers':fuel_last_odometer,'year':today.year,'yearIncome':year_income,'yearExpense':year_expense,'yearProfit':year_profit,'expenseByCategory':[{'category':k,'amount':v} for k,v in bycat.items()],'recentTasks':[{'id':x.id,'name':x.name,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'dueDate':x.due_date,'status':x.status,'description':x.description,'createdAt':x.created_at,'kind':x.kind,'areaRai':x.area_rai,'amount':x.amount,'incomeTransactionId':x.income_transaction_id} for x in recent_tasks],'recentInspections':[{'id':x.id,'cycleId':x.cycle_id,'plotName':plot_name(x.cycle_id),'cycleName':cycles_by_id.get(x.cycle_id).name if x.cycle_id in cycles_by_id else None,'inspectionDate':x.inspection_date,'overallStatus':x.overall_status,'notes':x.notes,'createdAt':x.created_at} for x in recent_inspections],'recentActivities':activity_rows,'recentTransactions':[{'id':x.id,'type':x.type,'category':x.category,'item':x.item,'amount':x.amount,'date':x.date,'plotName':plot_name(x.cycle_id),'createdAt':x.created_at} for x in recent_tx],'recentFuelRecords':[{'id':x.id,'vehicleId':x.vehicle_id,'vehicleName':vehicles_by_id.get(x.vehicle_id,'ไม่พบยานพาหนะ'),'date':x.date,'fuelType':x.fuel_type,'amount':x.amount,'details':x.details} for x in fuel_rows]}
 def _ratio(value, base):
     try:
         b = Decimal(str(base))

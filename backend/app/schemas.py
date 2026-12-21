@@ -278,6 +278,8 @@ class TaskOut(APIModel):
     kind:str='general';area_rai:Decimal|None=None;amount:Decimal|None=None;income_transaction_id:uuid.UUID|None=None
     field_inspection_id: uuid.UUID | None = None
     is_automatic_follow_up: bool = False
+    image_url: str | None = None
+    image_count: int = 0
 class NotificationOut(APIModel):
     id:uuid.UUID;task_id:uuid.UUID|None;task_name:str|None=None;cycle_name:str|None=None;plot_name:str|None=None;due_date:DateType|None;kind:str;title:str;body:str;created_at:datetime;read_at:datetime|None;announcement_image_id: uuid.UUID|None = None; announcement_type: str|None = None
 

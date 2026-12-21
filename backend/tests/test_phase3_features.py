@@ -413,3 +413,38 @@ def test_completed_task_auto_creates_and_syncs_activity_except_drone(client):
     assert len(acts3) == 1
     assert all(a['taskId'] != drone.json()['id'] for a in acts3)
     assert acts3[0]['taskId'] == task_id
+
+def test_task_and_recent_activity_include_attachment_image_metadata(client):
+    owner = register(client, 'phase3-task-image@example.com')
+    plot = make_plot(client, owner, 'Figure Plot', 2)
+    cycle = make_cycle(client, owner, plot['id'])
+    created = client.post('/api/v1/tasks', headers=owner, json={
+        'name': ' photograph task', 'cycleId': cycle['id'],
+        'dueDate': '2026-12-20', 'status': 'pending',
+    })
+    assert created.status_code == 201, created.text
+    task = created.json()
+    first = upload(client, owner, 'task', task['id'])
+    assert first.status_code == 201, first.text
+    second = upload(client, owner, 'task', task['id'], filename='second.jpg')
+    assert second.status_code == 201, second.text
+
+    tasks = client.get('/api/v1/tasks', headers=owner)
+    assert tasks.status_code == 200, tasks.text
+    saved = next(t for t in tasks.json() if t['id'] == task['id'])
+    assert saved['imageCount'] == 2
+    assert saved['imageUrl'].startswith('/api/v1/attachments/')
+    assert saved['imageUrl'].endswith('/content')
+
+    completed = client.patch('/api/v1/tasks/' + task['id'], headers=owner, json={'status': 'completed'})
+    assert completed.status_code == 200, completed.text
+    dashboard = client.get('/api/v1/dashboard', headers=owner)
+    assert dashboard.status_code == 200, dashboard.text
+    activity = next(
+        a for a in dashboard.json()['recentActivities']
+        if a.get('taskId') == task['id']
+    )
+    assert activity['imageCount'] == 2
+    assert activity['imageUrl'].startswith('/api/v1/attachments/')
+    assert activity['imageUrl'].endswith('/content')
+

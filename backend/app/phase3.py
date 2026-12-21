@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.main import farmer_session
 from app.models import (Transaction, Vehicle, FuelRecord, Task, CategorySetting,
-                        ProductionCycle, FieldInspection, Activity)
+                        ProductionCycle, FieldInspection, Activity, Attachment)
 from app.schemas import (TransactionCreate, TransactionPatch, TransactionOut,
  VehicleCreate, VehiclePatch, VehicleOut, FuelCreate, FuelPatch, FuelOut,
  TaskCreate, TaskPatch, TaskOut, CategoriesOut, CategoryUpdate)
@@ -33,6 +33,12 @@ def task_out(db, x):
     ))
     payload['field_inspection_id'] = inspection_id
     payload['is_automatic_follow_up'] = inspection_id is not None
+    attachments = db.scalars(select(Attachment).where(
+        Attachment.parent_type == 'task',
+        Attachment.parent_id == x.id,
+    ).order_by(desc(Attachment.created_at), desc(Attachment.id))).all()
+    payload['image_url'] = f'/api/v1/attachments/{attachments[0].id}/content' if attachments else None
+    payload['image_count'] = len(attachments)
     return payload
 
 
