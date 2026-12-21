@@ -181,7 +181,7 @@ class _PlotsScreenState extends State<PlotsScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('ถ่ายรูปด้วยกล้อง'),
+              title: const Text('ถ่ายรูป'),
               onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
             ),
             ListTile(

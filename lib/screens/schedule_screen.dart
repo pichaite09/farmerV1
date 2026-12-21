@@ -273,7 +273,7 @@ class _ScheduleState extends State<ScheduleScreen> {
                           }
                         },
                         icon: const Icon(Icons.camera_alt_outlined),
-                        label: const Text('ถ่ายรูปด้วยกล้อง'),
+                        label: const Text('ถ่ายรูป'),
                       ),
                     ),
                   ],

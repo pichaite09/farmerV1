@@ -108,7 +108,7 @@ class _FarmScreenState extends State<FarmScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('ถ่ายรูปด้วยกล้อง'),
+              title: const Text('ถ่ายรูป'),
               onTap: () => Navigator.pop(sheet, ImageSource.camera),
             ),
             ListTile(
