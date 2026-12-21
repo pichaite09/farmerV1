@@ -121,19 +121,27 @@ class _FarmScreenState extends State<FarmScreen> {
       ),
     );
     if (source == null || !mounted) return;
-    final file = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 60,
-      maxWidth: 1000,
-    );
-    if (file == null || !mounted) return;
+    final files = <XFile>[];
+    if (source == ImageSource.camera) {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 60,
+        maxWidth: 1000,
+      );
+      if (file != null) files.add(file);
+    } else {
+      files.addAll(
+        await ImagePicker().pickMultiImage(imageQuality: 60, maxWidth: 1000),
+      );
+    }
+    if (files.isEmpty || !mounted) return;
     try {
-      await context.read<ApiSession>().api.uploadAttachment(
+      await context.read<ApiSession>().api.uploadAttachments(
         parentType: 'plot',
         parentId: plot.id,
-        file: file,
+        files: files,
       );
-      _toast('เพิ่มรูปแปลงแล้ว');
+      _toast('เพิ่มรูปแปลงแล้ว ${files.length} รูป');
       await c.load();
     } on OfflineQueuedException {
       _toast('ออฟไลน์: รูปแปลงเข้าคิวอัปโหลดแล้ว');

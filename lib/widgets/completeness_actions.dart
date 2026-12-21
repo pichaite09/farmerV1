@@ -77,19 +77,30 @@ Future<bool> handleCompletenessGap(
           ),
         );
         if (source == null) break;
-        final file = await ImagePicker().pickImage(
-          source: source,
-          imageQuality: 60,
-          maxWidth: 900,
-        );
-        if (file == null) break;
+        final files = <XFile>[];
+        if (source == ImageSource.camera) {
+          final file = await ImagePicker().pickImage(
+            source: source,
+            imageQuality: 60,
+            maxWidth: 900,
+          );
+          if (file != null) files.add(file);
+        } else {
+          files.addAll(
+            await ImagePicker().pickMultiImage(
+              imageQuality: 60,
+              maxWidth: 900,
+            ),
+          );
+        }
+        if (files.isEmpty) break;
         try {
-          await api.uploadAttachment(
+          await api.uploadAttachments(
             parentType: 'plot',
             parentId: plot.id,
-            file: file,
+            files: files,
           );
-          _toast(context, 'เพิ่มรูปแปลงแล้ว');
+          _toast(context, 'เพิ่มรูปแปลงแล้ว ${files.length} รูป');
           changed = true;
         } on OfflineQueuedException {
           _toast(context, 'ออฟไลน์: รูปแปลงเข้าคิวอัปโหลดแล้ว');

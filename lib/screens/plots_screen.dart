@@ -197,20 +197,28 @@ class _PlotsScreenState extends State<PlotsScreen> {
   }
 
   Future<void> _imageAction(Plot plot, ImageSource source) async {
-    final file = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 50,
-      maxWidth: 800,
-    );
-    if (file == null || !mounted) return;
+    final files = <XFile>[];
+    if (source == ImageSource.camera) {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 50,
+        maxWidth: 800,
+      );
+      if (file != null) files.add(file);
+    } else {
+      files.addAll(
+        await ImagePicker().pickMultiImage(imageQuality: 50, maxWidth: 800),
+      );
+    }
+    if (files.isEmpty || !mounted) return;
     try {
       final api = context.read<ApiSession>().api;
-      final attachment = await api.uploadAttachment(
+      final uploaded = await api.uploadAttachments(
         parentType: 'plot',
         parentId: plot.id,
-        file: file,
+        files: files,
       );
-      await _showImage(attachment);
+      if (uploaded.isNotEmpty) await _showImage(uploaded.last);
       _reload();
     } catch (e) {
       if (e is OfflineQueuedException) {

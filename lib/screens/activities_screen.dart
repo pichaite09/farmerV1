@@ -213,20 +213,28 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
   }
 
   Future<void> _imageAction(Activity activity, ImageSource source) async {
-    final file = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 50,
-      maxWidth: 800,
-    );
-    if (file == null || !mounted) return;
+    final files = <XFile>[];
+    if (source == ImageSource.camera) {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 50,
+        maxWidth: 800,
+      );
+      if (file != null) files.add(file);
+    } else {
+      files.addAll(
+        await ImagePicker().pickMultiImage(imageQuality: 50, maxWidth: 800),
+      );
+    }
+    if (files.isEmpty || !mounted) return;
     try {
       final api = context.read<ApiSession>().api;
-      final attachment = await api.uploadAttachment(
+      final uploaded = await api.uploadAttachments(
         parentType: 'activity',
         parentId: activity.id,
-        file: file,
+        files: files,
       );
-      final bytes = await api.attachmentContent(attachment.id);
+      final bytes = await api.attachmentContent(uploaded.last.id);
       if (!mounted) return;
       await showDialog<void>(
         context: context,
