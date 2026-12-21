@@ -1,3 +1,4 @@
+from decimal import Decimal
 import io
 import uuid
 
@@ -447,4 +448,25 @@ def test_task_and_recent_activity_include_attachment_image_metadata(client):
     assert activity['imageCount'] == 2
     assert activity['imageUrl'].startswith('/api/v1/attachments/')
     assert activity['imageUrl'].endswith('/content')
+
+def test_drone_completion_recent_transaction_links_source_task_for_feed_photo(client):
+    owner = register(client, 'phase3-drone-feed-photo@example.com')
+    created = client.post('/api/v1/tasks', headers=owner, json={
+        'name': 'บินโดรนทดสอบรูป', 'dueDate': '2026-12-21', 'status': 'pending',
+        'kind': 'drone', 'areaRai': 5, 'amount': 2000,
+    })
+    assert created.status_code == 201, created.text
+    task = created.json()
+    shot = upload(client, owner, 'task', task['id'])
+    assert shot.status_code == 201, shot.text
+    done = client.patch('/api/v1/tasks/' + task['id'], headers=owner, json={'status': 'completed'})
+    assert done.status_code == 200, done.text
+    dashboard = client.get('/api/v1/dashboard', headers=owner)
+    assert dashboard.status_code == 200, dashboard.text
+    payload = dashboard.json()
+    tx = next(x for x in payload['recentTransactions'] if x.get('sourceTaskId') == task['id'])
+    assert tx['type'] == 'income'
+    assert tx['category'] == 'บินโดรน'
+    assert Decimal(str(tx['amount'])) == Decimal('2000')
+    assert not any(a.get('taskId') == task['id'] for a in payload['recentActivities'])
 
