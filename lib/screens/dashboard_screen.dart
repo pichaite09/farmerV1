@@ -101,6 +101,8 @@ class _FeedEntry {
   final IconData icon;
   final Color iconBg;
   final Color iconFg;
+  final String? imageParentType, imageParentId;
+  final String? imageFallbackParentType, imageFallbackParentId;
   const _FeedEntry({
     required this.type,
     required this.title,
@@ -111,6 +113,10 @@ class _FeedEntry {
     required this.icon,
     required this.iconBg,
     required this.iconFg,
+    this.imageParentType,
+    this.imageParentId,
+    this.imageFallbackParentType,
+    this.imageFallbackParentId,
   });
 }
 
@@ -1586,6 +1592,8 @@ class _DashboardState extends State<DashboardScreen> {
           icon: Icons.checklist_rounded,
           iconBg: kAmberSoft,
           iconFg: kAmberInk,
+          imageParentType: 'task',
+          imageParentId: _clean(t['id']),
         ),
       );
     }
@@ -1613,6 +1621,12 @@ class _DashboardState extends State<DashboardScreen> {
           icon: Icons.eco_outlined,
           iconBg: kGreenSoft,
           iconFg: kGreen800,
+          imageParentType: 'activity',
+          imageParentId: _clean(a['id']),
+          imageFallbackParentType: _clean(a['taskId']).isNotEmpty
+              ? 'task'
+              : null,
+          imageFallbackParentId: _clean(a['taskId']),
         ),
       );
     }
@@ -1723,12 +1737,29 @@ class _DashboardState extends State<DashboardScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: _SquareIcon(
-              icon: e.icon,
-              bg: e.iconBg,
-              fg: e.iconFg,
-              size: 32,
-            ),
+            child:
+                (e.imageParentType != null &&
+                    (e.imageParentId ?? '').isNotEmpty)
+                ? AttachmentThumbnail(
+                    parentType: e.imageParentType!,
+                    parentId: e.imageParentId!,
+                    size: 32,
+                    fallbackParentType: e.imageFallbackParentType,
+                    fallbackParentId: e.imageFallbackParentId,
+                    previewTitle: e.title,
+                    placeholder: _SquareIcon(
+                      icon: e.icon,
+                      bg: e.iconBg,
+                      fg: e.iconFg,
+                      size: 32,
+                    ),
+                  )
+                : _SquareIcon(
+                    icon: e.icon,
+                    bg: e.iconBg,
+                    fg: e.iconFg,
+                    size: 32,
+                  ),
           ),
           const SizedBox(width: 10),
           Expanded(
