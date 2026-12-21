@@ -1669,6 +1669,7 @@ class _DashboardState extends State<DashboardScreen> {
       final item = _clean(x['item']);
       final cat = _clean(x['category']);
       final plot = _clean(x['plotName']);
+      final sourceTaskId = _clean(x['sourceTaskId']);
       final parts = <String>[
         income ? 'รายรับ' : 'รายจ่าย',
         if (cat.isNotEmpty) cat,
@@ -1683,6 +1684,8 @@ class _DashboardState extends State<DashboardScreen> {
           meta: parts.join(' · '),
           side: '${income ? '+' : '−'}${_fmtNum(x['amount'])}',
           sideKind: income ? _SideKind.income : _SideKind.expense,
+          imageParentType: sourceTaskId.isNotEmpty ? 'task' : null,
+          imageParentId: sourceTaskId,
           sortDate: date ?? created ?? now,
           icon: Icons.account_balance_wallet_outlined,
           iconBg: const Color(0xFFE4F4F1),
