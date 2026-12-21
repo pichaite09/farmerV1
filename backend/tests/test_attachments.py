@@ -47,11 +47,16 @@ def test_attachments_upload_list_content_replace_delete_and_owner_isolation(clie
     assert client.get(f"/api/v1/attachments/{attachment['id']}/content", headers=b).status_code == 404
     assert client.get('/api/v1/attachments', headers=b, params={'parentType': 'plot', 'parentId': plot['id']}).status_code == 404
 
-    replacement = upload(client, a, 'plot', plot['id'], PNG, 'field.png')
-    assert replacement.status_code == 201, replacement.text
-    assert replacement.json()['id'] == attachment['id']
-    assert client.get(f"/api/v1/attachments/{attachment['id']}/content", headers=a).content == PNG
-    assert len(client.get('/api/v1/attachments', headers=a, params={'parentType': 'plot', 'parentId': plot['id']}).json()) == 1
+    second = upload(client, a, 'plot', plot['id'], PNG, 'field.png')
+    assert second.status_code == 201, second.text
+    second_id = second.json()['id']
+    assert second_id != attachment['id']
+    listed = client.get('/api/v1/attachments', headers=a, params={'parentType': 'plot', 'parentId': plot['id']}).json()
+    assert len(listed) == 2
+    assert listed[0]['id'] == second_id
+    assert client.get(f"/api/v1/attachments/{attachment['id']}/content", headers=a).content == JPEG
+    assert client.get(f"/api/v1/attachments/{second_id}/content", headers=a).content == PNG
+    assert client.get('/api/v1/plots/' + plot['id'], headers=a).json()['imageUrl'].endswith(f'{second_id}/content')
 
     activity_upload = upload(client, a, 'activity', activity['id'], WEBP, 'field.webp')
     assert activity_upload.status_code == 201, activity_upload.text
@@ -61,6 +66,8 @@ def test_attachments_upload_list_content_replace_delete_and_owner_isolation(clie
 
     assert client.delete(f"/api/v1/attachments/{attachment['id']}", headers=a).status_code == 204
     assert client.get(f"/api/v1/attachments/{attachment['id']}/content", headers=a).status_code == 404
+    assert client.get('/api/v1/plots/' + plot['id'], headers=a).json()['imageUrl'].endswith(f'{second_id}/content')
+    assert client.delete(f"/api/v1/attachments/{second_id}", headers=a).status_code == 204
     assert client.get('/api/v1/plots/' + plot['id'], headers=a).json()['imageUrl'] is None
 
 
@@ -115,3 +122,24 @@ def test_attachments_reject_foreign_and_missing_parents(client, tmp_path, monkey
     assert upload(client, b, 'plot', plot['id']).status_code == 404
     assert upload(client, a, 'plot', str(uuid.uuid4())).status_code == 404
     assert upload(client, a, 'garden', plot['id']).status_code == 422
+
+def test_activity_keeps_multiple_photo_uploads_and_latest_image_url(client, tmp_path, monkeypatch):
+    from app.database import settings
+    monkeypatch.setattr(settings, 'attachment_storage_path', str(tmp_path))
+    headers = register(client, 'phase5-activity-multi@example.com')
+    _, activity = make_activity_parent(client, headers)
+    first = upload(client, headers, 'activity', activity['id'], JPEG, 'a.jpg')
+    second = upload(client, headers, 'activity', activity['id'], PNG, 'b.png')
+    third = upload(client, headers, 'activity', activity['id'], WEBP, 'c.webp')
+    assert first.status_code == second.status_code == third.status_code == 201
+    ids = [first.json()['id'], second.json()['id'], third.json()['id']]
+    listed = client.get('/api/v1/attachments', headers=headers, params={'parentType': 'activity', 'parentId': activity['id']}).json()
+    assert len(listed) == 3
+    assert [x['id'] for x in listed] == list(reversed(ids))
+    row = next(x for x in client.get('/api/v1/activities', headers=headers).json() if x['id'] == activity['id'])
+    assert row['imageUrl'].endswith(f'{ids[-1]}/content')
+    assert client.delete(f"/api/v1/attachments/{ids[-1]}", headers=headers).status_code == 204
+    row = next(x for x in client.get('/api/v1/activities', headers=headers).json() if x['id'] == activity['id'])
+    assert row['imageUrl'].endswith(f'{ids[1]}/content')
+    assert client.get(f"/api/v1/attachments/{ids[1]}/content", headers=headers).content == PNG
+

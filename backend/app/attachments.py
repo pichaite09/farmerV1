@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import select, desc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -152,19 +152,8 @@ def upload_attachment(
         final_path = storage_dir / storage_name
         os.replace(temp_path, final_path)
 
-        old_storage_name = None
-        existing = None
-        if parent_type in ('plot', 'activity'):
-            existing = db.scalar(select(Attachment).where(
-                Attachment.owner_id == user_id,
-                Attachment.parent_type == parent_type,
-                Attachment.parent_id == parent_id,
-            ))
-        if existing is None:
-            existing = Attachment(owner_id=user_id, parent_type=parent_type, parent_id=parent_id)
-            db.add(existing)
-        else:
-            old_storage_name = existing.storage_name
+        existing = Attachment(owner_id=user_id, parent_type=parent_type, parent_id=parent_id)
+        db.add(existing)
         existing.storage_name = storage_name
         existing.content_type = content_type
         existing.size_bytes = total
@@ -174,8 +163,6 @@ def upload_attachment(
             parent.image_url = _content_url(existing.id)
         db.commit()
         db.refresh(existing)
-        if old_storage_name:
-            (storage_dir / old_storage_name).unlink(missing_ok=True)
         return _out(existing)
     except HTTPException:
         temp_path.unlink(missing_ok=True)
@@ -214,7 +201,7 @@ def list_attachments(
 ):
     parent_type = parent_type.strip().lower()
     _parent(db, parent_type, parent_id, _user(identity).id)
-    rows = db.scalars(select(Attachment).where(Attachment.owner_id == _user(identity).id, Attachment.parent_type == parent_type, Attachment.parent_id == parent_id)).all()
+    rows = db.scalars(select(Attachment).where(Attachment.owner_id == _user(identity).id, Attachment.parent_type == parent_type, Attachment.parent_id == parent_id).order_by(desc(Attachment.created_at), desc(Attachment.id))).all()
     return [_out(row) for row in rows]
 
 
@@ -235,9 +222,17 @@ def delete_attachment(attachment_id: uuid.UUID, identity=Depends(farmer_session)
     if row is None:
         _not_found()
     path = _storage_dir() / row.storage_name
-    parent = _parent(db, row.parent_type, row.parent_id, _user(identity).id)
-    if hasattr(parent, 'image_url') and parent.image_url == _content_url(row.id):
-        parent.image_url = None
+    row_parent_type, row_parent_id = row.parent_type, row.parent_id
+    parent = _parent(db, row_parent_type, row_parent_id, _user(identity).id)
+    deleted_url = _content_url(row.id)
     db.delete(row)
+    db.flush()
+    if hasattr(parent, 'image_url') and parent.image_url == deleted_url:
+        latest = db.scalar(select(Attachment).where(
+            Attachment.owner_id == _user(identity).id,
+            Attachment.parent_type == row_parent_type,
+            Attachment.parent_id == row_parent_id,
+        ).order_by(desc(Attachment.created_at), desc(Attachment.id)))
+        parent.image_url = _content_url(latest.id) if latest else None
     db.commit()
     path.unlink(missing_ok=True)
