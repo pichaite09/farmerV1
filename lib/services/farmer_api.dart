@@ -7,6 +7,10 @@ import 'offline_queue.dart';
 import '../models/api_models.dart';
 import '../models/admin_models.dart';
 
+/// Incremented after any attachment upload/delete so visible thumbnails
+/// reload even when the surrounding list card is reused in place.
+final ValueNotifier<int> attachmentRevision = ValueNotifier<int>(0);
+
 class ApiException implements Exception {
   final int statusCode;
   final String message;
@@ -280,6 +284,7 @@ class FarmerApi {
         message?.toString() ?? 'อัปโหลดรูปภาพไม่สำเร็จ',
       );
     }
+    attachmentRevision.value++;
     return Attachment.fromJson(Map<String, dynamic>.from(data as Map));
   }
 
@@ -368,8 +373,10 @@ class FarmerApi {
     return response.bodyBytes;
   }
 
-  Future<void> deleteAttachment(String attachmentId) =>
-      delete('/attachments/$attachmentId');
+  Future<void> deleteAttachment(String attachmentId) async {
+    await delete('/attachments/$attachmentId');
+    attachmentRevision.value++;
+  }
 
   static bool _hasImageSignature(List<int> bytes, String type) {
     if (type == 'image/jpeg')

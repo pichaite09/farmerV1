@@ -45,6 +45,18 @@ class _AttachmentThumbnailState extends State<AttachmentThumbnail> {
   void initState() {
     super.initState();
     _future = _load();
+    attachmentRevision.addListener(_onAttachmentsChanged);
+  }
+
+  @override
+  void dispose() {
+    attachmentRevision.removeListener(_onAttachmentsChanged);
+    super.dispose();
+  }
+
+  void _onAttachmentsChanged() {
+    if (!mounted) return;
+    setState(() => _future = _load());
   }
 
   Future<_ThumbData?> _load() async {
