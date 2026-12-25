@@ -56,6 +56,7 @@ void main() {
     expect(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')), findsNothing);
     expect(find.text('ชื่องาน'), findsNothing);
     expect(find.text('รอบการผลิต'), findsNothing);
+    expect(find.text('สถานะ'), findsNothing);
     expect(find.textContaining('ไม่ผูกกับรอบการผลิต'), findsOneWidget);
 
     await tester.enterText(
@@ -120,6 +121,7 @@ void main() {
     expect(find.text('เพิ่มงาน'), findsOneWidget);
     expect(find.text('บินโดรน'), findsNothing);
     expect(find.text('งานทั่วไป'), findsNothing);
+    expect(find.text('สถานะ'), findsNothing);
     expect(find.byKey(const ValueKey('task-name-เตรียมดิน')), findsOneWidget);
     expect(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('task-name-ใส่ปุ๋ย')));

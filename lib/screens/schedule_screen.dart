@@ -902,17 +902,20 @@ class TaskDialogState extends State<TaskDialog> {
             trailing: const Icon(Icons.calendar_today, size: 18),
             onTap: _pickDate,
           ),
-          DropdownButtonFormField<String>(
-            value: status,
-            decoration: const InputDecoration(labelText: 'สถานะ'),
-            items: sts.entries
-                .map(
-                  (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
-                )
-                .toList(),
-            onChanged: saving ? null : (x) => setState(() => status = x),
-          ),
-          const SizedBox(height: 10),
+          if (widget.task != null) ...[
+            DropdownButtonFormField<String>(
+              value: status,
+              decoration: const InputDecoration(labelText: 'สถานะ'),
+              items: sts.entries
+                  .map(
+                    (x) =>
+                        DropdownMenuItem(value: x.key, child: Text(x.value)),
+                  )
+                  .toList(),
+              onChanged: saving ? null : (x) => setState(() => status = x),
+            ),
+            const SizedBox(height: 10),
+          ],
           _taskDetailsToggle(
             key: const Key('task-toggle-details'),
             expanded: _showDetails,
@@ -1114,17 +1117,20 @@ class _DroneTaskDialogState extends State<DroneTaskDialog> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            value: status,
-            decoration: const InputDecoration(labelText: 'สถานะ'),
-            items: sts.entries
-                .map(
-                  (x) => DropdownMenuItem(value: x.key, child: Text(x.value)),
-                )
-                .toList(),
-            onChanged: saving ? null : (x) => setState(() => status = x),
-          ),
+          if (widget.task != null) ...[
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: status,
+              decoration: const InputDecoration(labelText: 'สถานะ'),
+              items: sts.entries
+                  .map(
+                    (x) =>
+                        DropdownMenuItem(value: x.key, child: Text(x.value)),
+                  )
+                  .toList(),
+              onChanged: saving ? null : (x) => setState(() => status = x),
+            ),
+          ],
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1133,7 +1139,7 @@ class _DroneTaskDialogState extends State<DroneTaskDialog> {
               borderRadius: BorderRadius.circular(11),
             ),
             child: const Text(
-              'งานบินโดรนไม่ผูกกับรอบการผลิต • เมื่อสถานะเป็น "เสร็จแล้ว" ระบบจะเพิ่มรายรับอัตโนมัติ',
+              'งานบินโดรนไม่ผูกกับรอบการผลิต • ปิดงานแล้วเพิ่มรายรับอัตโนมัติ',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
