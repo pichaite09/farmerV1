@@ -215,6 +215,9 @@ class TransactionPatch(TransactionCreate):
         return v
 class TransactionOut(APIModel):
     id:uuid.UUID;type:str;category:str;item:str;amount:Decimal;date:DateType;cycle_id:uuid.UUID|None;fuel_record_id:uuid.UUID|None;created_at:datetime;updated_at:datetime
+    image_url: str | None = None
+    image_count: int = 0
+    source_task_id: uuid.UUID | None = None
 class VehicleCreate(APIModel):
     name:str;category:str;license_plate:str|None=None;color:str|None=None;details:str|None=None;fuel_type:str='ดีเซล'
     @field_validator('name','category','fuel_type')

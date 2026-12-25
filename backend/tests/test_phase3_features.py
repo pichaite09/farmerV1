@@ -469,4 +469,29 @@ def test_drone_completion_recent_transaction_links_source_task_for_feed_photo(cl
     assert tx['category'] == 'บินโดรน'
     assert Decimal(str(tx['amount'])) == Decimal('2000')
     assert not any(a.get('taskId') == task['id'] for a in payload['recentActivities'])
+    tx_row = next(x for x in client.get('/api/v1/transactions', headers=owner).json() if x['id'] == tx['id'])
+    assert tx_row['sourceTaskId'] == task['id']
+    assert tx_row['imageCount'] == 1
+    assert tx_row['imageUrl'].startswith('/api/v1/attachments/')
+    assert tx_row['imageUrl'].endswith('/content')
+
+def test_income_transaction_exposes_multiple_receipt_photos(client):
+    owner = register(client, 'phase3-income-photos@example.com')
+    created = client.post('/api/v1/transactions', headers=owner, json={
+        'type': 'income', 'category': 'ขายข้าวเปลือก', 'item': 'ขายข้าว 50 กระสอบ',
+        'amount': 18000, 'date': '2026-12-20',
+    })
+    assert created.status_code == 201, created.text
+    tx = created.json()
+    first = upload(client, owner, 'transaction', tx['id'])
+    second = upload(client, owner, 'transaction', tx['id'], filename='slip2.jpg')
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    listed = client.get('/api/v1/transactions', headers=owner)
+    assert listed.status_code == 200, listed.text
+    row = next(x for x in listed.json() if x['id'] == tx['id'])
+    assert row['imageCount'] == 2
+    assert row['imageUrl'].startswith('/api/v1/attachments/')
+    assert row['imageUrl'].endswith('/content')
+    assert row['sourceTaskId'] is None
 

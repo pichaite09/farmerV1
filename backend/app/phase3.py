@@ -22,7 +22,18 @@ def owned(db,m,u,i):
 def page(limit,offset):
     if limit<1 or limit>200 or offset<0: raise HTTPException(422,'Invalid pagination')
 def cycle(db,u,i): return owned(db,ProductionCycle,u,i)
-def tx_out(x): return TransactionOut.model_validate(x)
+def tx_out(db,x):
+    payload=TransactionOut.model_validate(x).model_dump()
+    atts=db.scalars(select(Attachment).where(Attachment.parent_type=='transaction',Attachment.parent_id==x.id).order_by(desc(Attachment.created_at),desc(Attachment.id))).all()
+    src=db.scalar(select(Task).where(Task.owner_id==x.owner_id,Task.income_transaction_id==x.id,Task.kind=='drone'))
+    url=f'/api/v1/attachments/{atts[0].id}/content' if atts else None
+    count=len(atts)
+    if not atts and src is not None:
+        tatts=db.scalars(select(Attachment).where(Attachment.parent_type=='task',Attachment.parent_id==src.id).order_by(desc(Attachment.created_at),desc(Attachment.id))).all()
+        if tatts:
+            url=f'/api/v1/attachments/{tatts[0].id}/content'; count=len(tatts)
+    payload['image_url']=url; payload['image_count']=count; payload['source_task_id']=src.id if src is not None else None
+    return payload
 def fuel_out(x): return FuelOut.model_validate(x)
 def vehicle_out(x): return VehicleOut.model_validate(x)
 def task_out(db, x):
@@ -88,7 +99,7 @@ def list_transactions(limit:int=Query(50),offset:int=Query(0),cycle_id:uuid.UUID
     if cycle_id is not None:q=q.where(Transaction.cycle_id==cycle_id)
     if frm is not None:q=q.where(Transaction.date>=frm)
     if to is not None:q=q.where(Transaction.date<=to)
-    return [tx_out(x) for x in db.scalars(q.order_by(desc(Transaction.date),desc(Transaction.id)).limit(limit).offset(offset))]
+    return [tx_out(db,x) for x in db.scalars(q.order_by(desc(Transaction.date),desc(Transaction.id)).limit(limit).offset(offset))]
 @router.post('/transactions',status_code=201,response_model=TransactionOut)
 def create_transaction(b:TransactionCreate,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     u=user(identity)
@@ -96,16 +107,16 @@ def create_transaction(b:TransactionCreate,identity=Depends(farmer_session),db:S
         existing=db.get(Transaction,b.id)
         if existing is not None:
             if existing.owner_id!=u.id: raise HTTPException(409,'Resource id conflict')
-            return tx_out(existing)
+            return tx_out(db,existing)
     if b.cycle_id is not None: cycle(db,u,b.cycle_id)
     if b.fuel is not None and b.type!='expense': raise HTTPException(422,'Fuel is only valid for expense')
     data=b.model_dump(exclude={'fuel','id'})
     if b.id is not None: data['id']=b.id
     t=Transaction(owner_id=u.id,**data); db.add(t); db.flush()
     if b.fuel: make_fuel(db,u,t,b.fuel)
-    db.commit();db.refresh(t);return tx_out(t)
+    db.commit();db.refresh(t);return tx_out(db,t)
 @router.get('/transactions/{i}',response_model=TransactionOut)
-def get_transaction(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return tx_out(owned(db,Transaction,user(identity),i))
+def get_transaction(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):return tx_out(db,owned(db,Transaction,user(identity),i))
 @router.patch('/transactions/{i}',response_model=TransactionOut)
 def update_transaction(i:uuid.UUID,b:TransactionPatch,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     u=user(identity);t=owned(db,Transaction,u,i); ch=b.model_dump(exclude_unset=True,exclude={'fuel','id'})
@@ -122,7 +133,7 @@ def update_transaction(i:uuid.UUID,b:TransactionPatch,identity=Depends(farmer_se
         f.amount=t.amount
         f.date=t.date
         f.details=t.item
-    db.commit();db.refresh(t);return tx_out(t)
+    db.commit();db.refresh(t);return tx_out(db,t)
 @router.delete('/transactions/{i}',status_code=204)
 def delete_transaction(i:uuid.UUID,identity=Depends(farmer_session),db:Session=Depends(get_db)):
     t=owned(db,Transaction,user(identity),i);db.delete(t);db.commit();return Response(status_code=204)
