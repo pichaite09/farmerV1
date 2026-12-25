@@ -103,6 +103,9 @@ class _FeedEntry {
   final Color iconFg;
   final String? imageParentType, imageParentId;
   final String? imageFallbackParentType, imageFallbackParentId;
+  final String kindLabel;
+  final Color kindBg;
+  final Color kindFg;
   const _FeedEntry({
     required this.type,
     required this.title,
@@ -117,6 +120,9 @@ class _FeedEntry {
     this.imageParentId,
     this.imageFallbackParentType,
     this.imageFallbackParentId,
+    this.kindLabel = 'รายการ',
+    this.kindBg = kGreen25,
+    this.kindFg = kGreen800,
   });
 }
 
@@ -1594,6 +1600,9 @@ class _DashboardState extends State<DashboardScreen> {
           iconFg: kAmberInk,
           imageParentType: 'task',
           imageParentId: _clean(t['id']),
+          kindLabel: 'งาน',
+          kindBg: kAmberSoft,
+          kindFg: kAmberInk,
         ),
       );
     }
@@ -1605,10 +1614,11 @@ class _DashboardState extends State<DashboardScreen> {
       final type = _clean(a['type']);
       final desc = _clean(a['description']);
       final plot = _clean(a['plotName']);
+      final fromTask = _clean(a['taskId']).isNotEmpty;
       final parts = <String>[
-        'กิจกรรม',
         if (type.isNotEmpty) type,
         if (plot.isNotEmpty) plot,
+        if (type.isEmpty && plot.isEmpty) 'บันทึกกิจกรรม',
       ];
       entries.add(
         _FeedEntry(
@@ -1623,10 +1633,11 @@ class _DashboardState extends State<DashboardScreen> {
           iconFg: kGreen800,
           imageParentType: 'activity',
           imageParentId: _clean(a['id']),
-          imageFallbackParentType: _clean(a['taskId']).isNotEmpty
-              ? 'task'
-              : null,
+          imageFallbackParentType: fromTask ? 'task' : null,
           imageFallbackParentId: _clean(a['taskId']),
+          kindLabel: fromTask ? 'กิจกรรม · จากงาน' : 'กิจกรรม',
+          kindBg: kGreenSoft,
+          kindFg: kGreen800,
         ),
       );
     }
@@ -1657,6 +1668,9 @@ class _DashboardState extends State<DashboardScreen> {
           icon: Icons.visibility_outlined,
           iconBg: kBlueSoft,
           iconFg: kBlue,
+          kindLabel: 'ตรวจแปลง',
+          kindBg: kBlueSoft,
+          kindFg: kBlue,
         ),
       );
     }
@@ -1688,6 +1702,9 @@ class _DashboardState extends State<DashboardScreen> {
           imageParentId: _clean(x['id']),
           imageFallbackParentType: sourceTaskId.isNotEmpty ? 'task' : null,
           imageFallbackParentId: sourceTaskId,
+          kindLabel: income ? 'รายรับ' : 'รายจ่าย',
+          kindBg: income ? kGreenSoft : kRedSoft,
+          kindFg: income ? const Color(0xFF0F7C51) : kRed,
           sortDate: date ?? created ?? now,
           icon: Icons.account_balance_wallet_outlined,
           iconBg: const Color(0xFFE4F4F1),
@@ -1717,6 +1734,9 @@ class _DashboardState extends State<DashboardScreen> {
           icon: Icons.local_gas_station_outlined,
           iconBg: const Color(0xFFFBEFE3),
           iconFg: const Color(0xFFA05A1E),
+          kindLabel: 'เติมน้ำมัน',
+          kindBg: const Color(0xFFFBEFE3),
+          kindFg: const Color(0xFFA05A1E),
         ),
       );
     }
@@ -1771,16 +1791,42 @@ class _DashboardState extends State<DashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  e.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: kInk,
-                    height: 1.4,
-                  ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: e.kindBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        e.kindLabel,
+                        style: TextStyle(
+                          fontSize: 9.2,
+                          fontWeight: FontWeight.w800,
+                          color: e.kindFg,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        e.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.2,
+                          fontWeight: FontWeight.w600,
+                          color: kInk,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 1),

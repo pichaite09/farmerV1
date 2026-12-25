@@ -729,13 +729,18 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           bg: kGreenSoft,
           fg: kGreen800,
           title: desc.isEmpty ? a.type : desc,
-          subtitle: 'กิจกรรม · ${ThaiDate.format(a.date)}',
+          subtitle: '${(a.taskId ?? '').isNotEmpty ? 'จากงาน · ' : ''}${ThaiDate.format(a.date)}',
           trailing: a.type,
           trailColor: kMuted,
           imageParentType: 'activity',
           imageParentId: a.id,
           imageFallbackParentType: (a.taskId ?? '').isNotEmpty ? 'task' : null,
           imageFallbackParentId: a.taskId,
+          kindLabel: (a.taskId ?? '').isNotEmpty
+              ? 'กิจกรรม · จากงาน'
+              : 'กิจกรรม',
+          kindBg: kGreenSoft,
+          kindFg: kGreen800,
         ),
       );
     }
@@ -748,10 +753,18 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           bg: kRedSoft,
           fg: inc ? const Color(0xFF0F7C51) : kRed,
           title: t.item,
-          subtitle:
-              '${inc ? 'รายรับ' : 'รายจ่าย'} · ${ThaiDate.format(t.date)}',
+          subtitle: ThaiDate.format(t.date),
           trailing: '${inc ? '+' : '-'}${_workMoney(t.amount)}',
           trailColor: inc ? const Color(0xFF0F7C51) : kRed,
+          imageParentType: 'transaction',
+          imageParentId: t.id,
+          imageFallbackParentType: (t.sourceTaskId ?? '').isNotEmpty
+              ? 'task'
+              : null,
+          imageFallbackParentId: t.sourceTaskId,
+          kindLabel: inc ? 'รายรับ' : 'รายจ่าย',
+          kindBg: inc ? kGreenSoft : kRedSoft,
+          kindFg: inc ? const Color(0xFF0F7C51) : kRed,
         ),
       );
     }
@@ -765,9 +778,12 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           bg: kBlueSoft,
           fg: kBlue,
           title: note.isEmpty ? 'ตรวจแปลง · $statusLabel' : note,
-          subtitle: 'ตรวจแปลง · ${ThaiDate.format(i.inspectionDate)}',
+          subtitle: ThaiDate.format(i.inspectionDate),
           trailing: statusLabel,
           trailColor: kMuted,
+          kindLabel: 'ตรวจแปลง',
+          kindBg: kBlueSoft,
+          kindFg: kBlue,
         ),
       );
     }
@@ -779,11 +795,14 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           bg: kAmberSoft,
           fg: kAmberInk,
           title: t.name,
-          subtitle: 'ตารางงาน · กำหนด ${ThaiDate.format(t.dueDate)}',
+          subtitle: 'กำหนด ${ThaiDate.format(t.dueDate)}',
           trailing: _taskStatusLabel(t.status),
           trailColor: kMuted,
           imageParentType: 'task',
           imageParentId: t.id,
+          kindLabel: 'งาน',
+          kindBg: kAmberSoft,
+          kindFg: kAmberInk,
         ),
       );
     }
@@ -865,16 +884,44 @@ class _WorkHubScreenState extends State<WorkHubScreen>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  recent[i].title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.8,
-                                    fontWeight: FontWeight.w700,
-                                    color: kInk,
-                                    height: 1.35,
-                                  ),
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: recent[i].kindBg,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        recent[i].kindLabel,
+                                        style: TextStyle(
+                                          fontSize: 9.0,
+                                          fontWeight: FontWeight.w800,
+                                          color: recent[i].kindFg,
+                                          height: 1.25,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Expanded(
+                                      child: Text(
+                                        recent[i].title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.6,
+                                          fontWeight: FontWeight.w700,
+                                          color: kInk,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 Text(
                                   recent[i].subtitle,
@@ -953,6 +1000,8 @@ class _TimelineItem {
   final String title, subtitle, trailing;
   final String? imageParentType, imageParentId;
   final String? imageFallbackParentType, imageFallbackParentId;
+  final String kindLabel;
+  final Color kindBg, kindFg;
   const _TimelineItem({
     required this.date,
     required this.icon,
@@ -966,6 +1015,9 @@ class _TimelineItem {
     this.imageParentId,
     this.imageFallbackParentType,
     this.imageFallbackParentId,
+    this.kindLabel = 'รายการ',
+    this.kindBg = kGreen25,
+    this.kindFg = kGreen800,
   });
 }
 
