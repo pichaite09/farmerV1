@@ -795,7 +795,11 @@ class _WorkHubScreenState extends State<WorkHubScreen>
           bg: kAmberSoft,
           fg: kAmberInk,
           title: t.name,
-          subtitle: 'กำหนด ${ThaiDate.format(t.dueDate)}',
+          subtitle: () {
+            final desc = (t.description ?? '').trim();
+            final due = 'กำหนด ${ThaiDate.format(t.dueDate)}';
+            return desc.isEmpty ? due : '$desc · $due';
+          }(),
           trailing: _taskStatusLabel(t.status),
           trailColor: kMuted,
           imageParentType: 'task',
@@ -925,6 +929,8 @@ class _WorkHubScreenState extends State<WorkHubScreen>
                                 ),
                                 Text(
                                   recent[i].subtitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 10.8,
                                     color: kMuted,

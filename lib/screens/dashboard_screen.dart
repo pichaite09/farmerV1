@@ -1581,9 +1581,11 @@ class _DashboardState extends State<DashboardScreen> {
       final done = status == 'completed';
       final overdue = !done && due != null && due.isBefore(_today());
       final plot = _clean(t['plotName']);
+      final desc = _clean(t['description']);
       final parts = <String>[
         done ? 'เสร็จแล้ว' : 'งานค้าง',
         if (plot.isNotEmpty) plot,
+        if (desc.isNotEmpty) desc,
       ];
       entries.add(
         _FeedEntry(
@@ -1832,7 +1834,7 @@ class _DashboardState extends State<DashboardScreen> {
                   padding: const EdgeInsets.only(top: 1),
                   child: Text(
                     e.meta,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 11.5,
