@@ -222,6 +222,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
   bool followUp = false;
   bool _followUpError = false;
   bool _showDetails = false;
+  bool _showChecklist = false;
   bool _draftRestored = false;
   bool saving = false;
   bool _savedAny = false;
@@ -301,6 +302,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
         followUp = d['followUp'] == true;
         followUpDate = DateTime.tryParse((d['followUpDate'] as String?) ?? '');
         _showDetails = d['showDetails'] == true || _showDetails;
+        _showChecklist = d['showChecklist'] == true || _showChecklist;
       });
       _draftRestored = true;
     }
@@ -328,6 +330,7 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
     'followUp': followUp,
     'followUpDate': followUpDate?.toIso8601String(),
     'showDetails': _showDetails,
+    'showChecklist': _showChecklist,
   };
 
   void _touchDraft() => _draft.schedule(_draftMap);
@@ -379,6 +382,8 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
       _showDetails = false;
       _checkError = null;
       _draftRestored = false;
+      _showDetails = false;
+      _showChecklist = false;
       date = DateTime.now();
     });
   }
@@ -410,6 +415,8 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
           ? 'ตรวจเช็กลิสต์ให้ครบทั้ง 4 ข้อก่อนบันทึก'
           : null;
       _followUpError = followUp && followUpDate == null;
+      if (_checkError != null) _showChecklist = true;
+      if (_followUpError) _showDetails = true;
     });
     if (_checkError != null || _followUpError) return;
     final cleanChecks = {
@@ -636,9 +643,19 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
               },
             ),
           ),
-          QuickSection(
-            label: 'เช็กลิสต์ตรวจแปลง',
-            hint: '$passed/${checks.length} ปกติ',
+          QuickExpander(
+            title: 'เช็กลิสต์ตรวจแปลง',
+            subtitle: () {
+              final missing = checks.values.where((v) => v == null).length;
+              return missing > 0
+                  ? 'ยังไม่ได้ตรวจ $missing ข้อ (กดเพื่อเปิด)'
+                  : '$passed/${checks.length} ปกติ';
+            }(),
+            expanded: _showChecklist,
+            onToggle: () {
+              setState(() => _showChecklist = !_showChecklist);
+              _touchDraft();
+            },
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -713,19 +730,19 @@ class _FieldInspectionFormDialogState extends State<FieldInspectionFormDialog> {
             ),
           ),
           QuickSection(
-            label: 'รายละเอียด / หมายเหตุ',
+            label: 'โน้ตเพิ่มเติม',
             hint: 'ไม่บังคับ',
             child: TextFormField(
               controller: notes,
-              maxLines: 3,
+              maxLines: 2,
               decoration: const InputDecoration(
                 hintText: 'เช่น ข้าวเริ่มออกรวง น้ำในแปลงเพียงพอ',
               ),
             ),
           ),
           QuickExpander(
-            title: 'เพิ่มรายละเอียด',
-            subtitle: 'คำแนะนำ · การติดตามผล · รูปภาพ (ไม่บังคับ)',
+            title: 'รายละเอียดเพิ่มเติม (ไม่บังคับ)',
+            subtitle: 'คำแนะนำ · การติดตามผล · รูปภาพ',
             expanded: _showDetails,
             onToggle: () {
               setState(() => _showDetails = !_showDetails);

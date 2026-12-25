@@ -333,10 +333,11 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('ตรวจแปลง'), findsWidgets);
-    expect(find.text('ทุกรายการปกติ'), findsOneWidget);
+    expect(find.text('ทุกรายการปกติ'), findsNothing);
+    expect(find.text('ยังไม่ได้ตรวจ 4 ข้อ (กดเพื่อเปิด)'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'บันทึกการตรวจ'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       find.text('ตรวจเช็กลิสต์ให้ครบทั้ง 4 ข้อก่อนบันทึก'),
       findsOneWidget,
