@@ -623,6 +623,50 @@ class _ScheduleState extends State<ScheduleScreen> {
   Widget build(BuildContext context) => _buildTaskList(context);
 }
 
+Widget _taskDetailsToggle({
+  required Key key,
+  required bool expanded,
+  required VoidCallback onTap,
+}) => Material(
+  color: Colors.transparent,
+  child: InkWell(
+    key: key,
+    borderRadius: BorderRadius.circular(12),
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: kGreen25,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kLine),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.tune_rounded, size: 16, color: kGreen800),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'รายละเอียดเพิ่มเติม (ไม่บังคับ)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: kInk,
+              ),
+            ),
+          ),
+          Icon(
+            expanded
+                ? Icons.keyboard_arrow_up_rounded
+                : Icons.keyboard_arrow_down_rounded,
+            size: 20,
+            color: kGreen800,
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+
 class TaskDialog extends StatefulWidget {
   final FarmerTask? task;
   final List<ProductionCycle> cycles;
@@ -644,6 +688,7 @@ class TaskDialogState extends State<TaskDialog> {
   String? cycle;
   String? status = 'pending';
   bool saving = false;
+  bool _showDetails = false;
   final sts = {
     'pending': 'รอดำเนินการ',
     'in_progress': 'กำลังทำ',
@@ -867,11 +912,24 @@ class TaskDialogState extends State<TaskDialog> {
                 .toList(),
             onChanged: saving ? null : (x) => setState(() => status = x),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: desc,
-            decoration: const InputDecoration(labelText: 'รายละเอียด (ไม่บังคับ)'),
+          const SizedBox(height: 10),
+          _taskDetailsToggle(
+            key: const Key('task-toggle-details'),
+            expanded: _showDetails,
+            onTap: () => setState(() => _showDetails = !_showDetails),
           ),
+          if (_showDetails) ...[
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('task-desc'),
+              controller: desc,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'รายละเอียดเพิ่มเติม',
+                hintText: 'เช่น ใส่ปุ๋ยรอบที่ 2 หลังฝนตก',
+              ),
+            ),
+          ],
         ],
       ),
     ),
@@ -900,6 +958,7 @@ class _DroneTaskDialogState extends State<DroneTaskDialog> {
   late DateTime date;
   String? status = 'pending';
   bool saving = false;
+  bool _showDetails = false;
   final sts = {
     'pending': 'รอดำเนินการ',
     'in_progress': 'กำลังทำ',
@@ -1083,12 +1142,24 @@ class _DroneTaskDialogState extends State<DroneTaskDialog> {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('drone-desc'),
-            controller: desc,
-            decoration: const InputDecoration(labelText: 'รายละเอียด (ไม่บังคับ)'),
+          const SizedBox(height: 10),
+          _taskDetailsToggle(
+            key: const Key('drone-toggle-details'),
+            expanded: _showDetails,
+            onTap: () => setState(() => _showDetails = !_showDetails),
           ),
+          if (_showDetails) ...[
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('drone-desc'),
+              controller: desc,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'รายละเอียดเพิ่มเติม',
+                hintText: 'เช่น บินพ่นยาแปลงนา 12 ไร่',
+              ),
+            ),
+          ],
         ],
       ),
     ),
