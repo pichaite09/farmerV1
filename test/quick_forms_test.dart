@@ -199,7 +199,8 @@ void main() {
     await tester.pump();
     expect(find.text('กรอกจำนวนเงินมากกว่า 0'), findsOneWidget);
     expect(find.text('ชื่อรายการ'), findsNothing);
-    expect(find.text('รายละเอียดเพิ่มเติม'), findsOneWidget);
+    expect(find.text('หมวดหมู่'), findsOneWidget);
+    expect(find.text('โน้ตเพิ่มเติม'), findsOneWidget);
     expect(rec.bodiesFor('POST /api/v1/transactions'), isEmpty);
 
     final fields = find.byType(TextFormField);

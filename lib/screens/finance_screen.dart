@@ -271,14 +271,27 @@ class _TransactionsState extends State<TransactionsScreen> {
                                     bg: inc ? kGreenSoft : kRedSoft,
                                     fg: inc ? const Color(0xFF0F7C51) : kRed,
                                   ),
-                                  title: Text(x.item),
+                                  title: Text(x.category),
                                   subtitle: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        '${x.category} • ${ThaiDate.format(x.date)}',
-                                      ),
+                                      if (x.item.trim().isNotEmpty &&
+                                          x.item.trim() != x.category)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 2,
+                                          ),
+                                          child: Text(
+                                            x.item.trim(),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: kInk,
+                                            ),
+                                          ),
+                                        ),
+                                      Text(ThaiDate.format(x.date)),
                                       const SizedBox(height: 3),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
@@ -746,8 +759,8 @@ class _TxDialogState extends State<_TxDialog> {
             ),
           ),
           QuickSection(
-            label: 'เลือกประเภทรายการ',
-            hint: '${xs.length} หมวด · ใช้เป็นชื่อรายการให้เลย',
+            label: 'หมวดหมู่',
+            hint: '${xs.length} หมวด · เลือก 1 หมวด',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -784,14 +797,14 @@ class _TxDialogState extends State<_TxDialog> {
             ),
           ),
           QuickSection(
-            label: 'รายละเอียดเพิ่มเติม',
-            hint: 'ไม่บังคับ',
+            label: 'โน้ตเพิ่มเติม',
+            hint: 'ไม่บังคับ · จะแสดงเป็นรายละเอียดใต้หมวดหมู่',
             child: TextFormField(
               controller: item,
               textInputAction: TextInputAction.next,
               maxLength: 80,
               decoration: const InputDecoration(
-                hintText: 'เช่น ซื้อ 2 กระสอบ / จ่ายช่าง 3 วัน',
+                hintText: 'เช่น 2 กระสอบ / ช่าง 3 วัน',
                 counterText: '',
               ),
             ),
