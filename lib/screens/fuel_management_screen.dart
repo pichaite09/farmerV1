@@ -789,6 +789,9 @@ class FuelFormDialogState extends State<FuelFormDialog> {
           (priceText.isNotEmpty && (priceVal == null || priceVal <= 0))
           ? 'กรอกราคาต่อลิตรมากกว่า 0'
           : null;
+      if (_odoError != null || _litersError != null || _priceError != null) {
+        _showDetails = true;
+      }
     });
     if (vehicle == null ||
         _amountError != null ||
@@ -926,8 +929,35 @@ class FuelFormDialogState extends State<FuelFormDialog> {
             ),
           ),
           QuickSection(
-            label: 'ปริมาณและราคา',
-            hint: 'ไม่บังคับ',
+            label: 'วันที่เติม',
+            child: QuickDateChips(
+              value: date,
+              onChanged: (d) {
+                setState(() => date = d);
+                _touchDraft();
+              },
+            ),
+          ),
+          QuickExpander(
+            title: 'รายละเอียดเพิ่มเติม (ไม่บังคับ)',
+            subtitle: () {
+              final parts = <String>[
+                if (liters.text.trim().isNotEmpty) '${liters.text.trim()} ลิตร',
+                if (price.text.trim().isNotEmpty)
+                  '${price.text.trim()} บาท/ลิตร',
+                if (odometer.text.trim().isNotEmpty)
+                  '${odometer.text.trim()} กม.',
+                if (details.text.trim().isNotEmpty) details.text.trim(),
+              ];
+              return parts.isEmpty
+                  ? 'ลิตร · ราคา/ลิตร · เลขไมล์ · โน้ต (ไม่จำเป็น)'
+                  : parts.join(' · ');
+            }(),
+            expanded: _showDetails,
+            onToggle: () {
+              setState(() => _showDetails = !_showDetails);
+              _touchDraft();
+            },
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -983,15 +1013,7 @@ class FuelFormDialogState extends State<FuelFormDialog> {
                       ),
                     ),
                   ),
-              ],
-            ),
-          ),
-          QuickSection(
-            label: 'เลขไมล์',
-            hint: 'ไม่บังคับ',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+                const SizedBox(height: 10),
                 TextFormField(
                   controller: odometer,
                   keyboardType: const TextInputType.numberWithOptions(
@@ -1026,36 +1048,17 @@ class FuelFormDialogState extends State<FuelFormDialog> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: details,
+                  maxLines: 2,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'โน้ต / สถานที่เติม (ไม่บังคับ)',
+                    hintText: 'เช่น เติมเต็มถัง ที่ปั๊มหน้าโรงเรียน',
+                  ),
+                ),
               ],
-            ),
-          ),
-          QuickSection(
-            label: 'วันที่เติม',
-            child: QuickDateChips(
-              value: date,
-              onChanged: (d) {
-                setState(() => date = d);
-                _touchDraft();
-              },
-            ),
-          ),
-          QuickExpander(
-            title: 'เพิ่มรายละเอียด',
-            subtitle: details.text.trim().isEmpty
-                ? 'หมายเหตุ · สถานที่เติม (ไม่บังคับ)'
-                : details.text.trim(),
-            expanded: _showDetails,
-            onToggle: () {
-              setState(() => _showDetails = !_showDetails);
-              _touchDraft();
-            },
-            child: TextFormField(
-              controller: details,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'รายละเอียด',
-                hintText: 'เช่น เติมเต็มถัง ที่ปั๊มหน้าโรงเรียน',
-              ),
             ),
           ),
         ],

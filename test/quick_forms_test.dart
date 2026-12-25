@@ -274,6 +274,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('บันทึกการเติมน้ำมัน'), findsWidgets);
+    await tester.tap(find.text('รายละเอียดเพิ่มเติม (ไม่บังคับ)'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('ครั้งก่อน 12,000 กม.'), findsOneWidget);
 
     final fields = find.byType(TextFormField);

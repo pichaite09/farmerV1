@@ -102,6 +102,8 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('รายละเอียดเพิ่มเติม (ไม่บังคับ)'));
+    await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
     expect(fields, findsAtLeast(4));
     // 0 = amount, 1 = liters, 2 = price per liter, 3 = odometer.
