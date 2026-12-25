@@ -10,6 +10,7 @@ import '../services/offline_queue.dart' show OfflineQueuedException;
 import '../services/quick_draft.dart';
 import '../providers/active_cycle.dart';
 import '../widgets/farmer_ui.dart';
+import '../widgets/attachment_thumbnail.dart';
 import '../widgets/quick_form.dart';
 import '../providers/completeness_provider.dart';
 import 'finance_tabs.dart';
@@ -264,12 +265,24 @@ class _TransactionsState extends State<TransactionsScreen> {
                                 margin: const EdgeInsets.only(bottom: 10),
                                 child: ListTile(
                                   isThreeLine: true,
-                                  leading: FarmerSquareIcon(
-                                    icon: inc
-                                        ? Icons.arrow_downward_rounded
-                                        : Icons.arrow_upward_rounded,
-                                    bg: inc ? kGreenSoft : kRedSoft,
-                                    fg: inc ? const Color(0xFF0F7C51) : kRed,
+                                  leading: AttachmentThumbnail(
+                                    parentType: 'transaction',
+                                    parentId: x.id,
+                                    size: 44,
+                                    fallbackParentType:
+                                        (x.sourceTaskId ?? '').isNotEmpty
+                                        ? 'task'
+                                        : null,
+                                    fallbackParentId: x.sourceTaskId,
+                                    previewTitle: x.category,
+                                    placeholder: FarmerSquareIcon(
+                                      icon: inc
+                                          ? Icons.arrow_downward_rounded
+                                          : Icons.arrow_upward_rounded,
+                                      bg: inc ? kGreenSoft : kRedSoft,
+                                      fg: inc ? const Color(0xFF0F7C51) : kRed,
+                                      size: 44,
+                                    ),
                                   ),
                                   title: Text(x.category),
                                   subtitle: Column(

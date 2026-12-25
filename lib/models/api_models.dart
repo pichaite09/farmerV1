@@ -223,7 +223,7 @@ class FarmerTransaction {
   final String id, type, category, item;
   final double amount;
   final DateTime date;
-  final String? cycleId, fuelRecordId;
+  final String? cycleId, fuelRecordId, sourceTaskId;
   const FarmerTransaction({
     required this.id,
     required this.type,
@@ -233,6 +233,7 @@ class FarmerTransaction {
     required this.date,
     this.cycleId,
     this.fuelRecordId,
+    this.sourceTaskId,
   });
   factory FarmerTransaction.fromJson(Map<String, dynamic> j) =>
       FarmerTransaction(
@@ -244,6 +245,7 @@ class FarmerTransaction {
         date: _date(_j(j, 'date')),
         cycleId: _j(j, 'cycleId')?.toString(),
         fuelRecordId: _j(j, 'fuelRecordId')?.toString(),
+        sourceTaskId: _j(j, 'sourceTaskId')?.toString(),
       );
 }
 
